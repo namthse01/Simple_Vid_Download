@@ -2,27 +2,37 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using Microsoft.Win32;
+using SimpleVidDownload.Services.Companion;
 
 namespace DCDownloadSetup;
 
+/// <summary>
+/// Mặc định là cài MỘT CÚ NHÁY ĐÚP: mở lên là tự cài (đè lên bản cũ nếu có, không thì thư mục mặc
+/// định), không hỏi gì. Muốn chọn thư mục / tuỳ chọn thì chạy với /custom. /uninstall: gỡ cài đặt.
+/// </summary>
 public partial class MainWindow : Window
 {
     private bool _uninstallMode;
+    private bool _autoMode;
     private bool _done;
+    private bool _running;
     private string _installedExe = "";
+    private CancellationTokenSource? _cts;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        _uninstallMode = Environment.GetCommandLineArgs()
-            .Any(a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase)
-                   || a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
+        var args = Environment.GetCommandLineArgs();
+        bool Has(params string[] names) => args.Any(a => names.Any(n => a.Equals(n, StringComparison.OrdinalIgnoreCase)));
+        _uninstallMode = Has("/uninstall", "--uninstall");
+        _autoMode = !_uninstallMode && !Has("/custom", "--custom");
 
         if (_uninstallMode) SetUpUninstallView();
-        else TxtPath.Text = Installer.DefaultDir;
+        else TxtPath.Text = Installer.InstalledDir() ?? Installer.DefaultDir;
 
         LblFoot.Text = "Phiên bản " + Installer.Version;
+        if (_autoMode) Loaded += (_, _) => BtnGo_Click(this, new RoutedEventArgs());
     }
 
     private void SetUpUninstallView()
@@ -52,7 +62,12 @@ public partial class MainWindow : Window
             TxtPath.Text = Path.Combine(dlg.FolderName, Installer.AppName);
     }
 
-    private void BtnCancel_Click(object sender, RoutedEventArgs e) => Close();
+    private void BtnCancel_Click(object sender, RoutedEventArgs e)
+    {
+        // đang cài: huỷ (file đã bung giữ nguyên, chạy lại bộ cài là cài tiếp)
+        if (_running) { _cts?.Cancel(); BtnCancel.IsEnabled = false; return; }
+        Close();
+    }
 
     private async void BtnGo_Click(object sender, RoutedEventArgs e)
     {
@@ -91,8 +106,12 @@ public partial class MainWindow : Window
         PanelOptions.Visibility = Visibility.Collapsed;
         PanelProgress.Visibility = Visibility.Visible;
         BtnGo.IsEnabled = false;
-        BtnCancel.IsEnabled = false;
-        LblHint.Text = "Lần đầu cài sẽ tải khoảng 250 MB, tuỳ mạng có thể mất vài phút.";
+        BtnCancel.Content = "Huỷ";
+        BtnCancel.IsEnabled = true;
+        _running = true;
+        _cts = new CancellationTokenSource();
+        LblHint.Text = "Lần đầu cài sẽ tải khoảng 250 MB, tuỳ mạng có thể mất vài phút."
+            + (_autoMode ? "\nCài vào: " + target : "");
 
         var reporter = new Progress<Step>(s =>
         {
@@ -103,7 +122,7 @@ public partial class MainWindow : Window
         try
         {
             await Installer.InstallAsync(target, ChkDesktop.IsChecked == true,
-                ChkAi.IsChecked == true, reporter, CancellationToken.None);
+                ChkAi.IsChecked == true, reporter, _cts.Token);
 
             _done = true;
             _installedExe = Path.Combine(target, "DCDownload.exe");
@@ -117,6 +136,13 @@ public partial class MainWindow : Window
             BtnCancel.Content = "Đóng";
             BtnCancel.IsEnabled = true;
         }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            LblStatus.Text = "Đã huỷ cài đặt.";
+            LblHint.Text = "Chạy lại file cài đặt bất cứ lúc nào để cài tiếp.";
+            BtnCancel.IsEnabled = true;
+            BtnCancel.Content = "Đóng";
+        }
         catch (Exception ex)
         {
             LblStatus.Text = "Cài đặt thất bại.";
@@ -124,14 +150,30 @@ public partial class MainWindow : Window
             BtnCancel.IsEnabled = true;
             BtnCancel.Content = "Đóng";
         }
+        finally
+        {
+            _running = false;
+        }
     }
 
     /// <summary>
-    /// Bước cuối: hướng dẫn nạp tiện ích trình duyệt (Chrome không cho cài tự động tiện ích ngoài
-    /// cửa hàng) — chép sẵn đường dẫn thư mục và mở Explorer tại đó.
+    /// Bước cuối — tiện ích trình duyệt:
+    ///  - đã có trên Store: mở trang Store của trình duyệt mặc định (một cú bấm "Thêm vào Chrome");
+    ///    app cũng đã ghi khoá để Chrome / Edge tự đề nghị bật tiện ích lần mở tới;
+    ///  - chưa có: hướng dẫn Load unpacked (Chrome không cho tự cài tiện ích ngoài Store) — chép sẵn
+    ///    đường dẫn thư mục và mở Explorer tại đó.
     /// </summary>
     private void ShowExtensionSteps(string target)
     {
+        var store = StoreListing.StorePageForDefaultBrowser();
+        if (store is not null)
+        {
+            LblHint.Text += "\n\nĐã mở trang tiện ích DCDownload — bấm \"Thêm vào Chrome\" (Edge: \"Tải\") là xong."
+                + " Nếu đã có tiện ích thì bỏ qua.";
+            try { Process.Start(new ProcessStartInfo(store) { UseShellExecute = true }); } catch { }
+            return;
+        }
+
         var extDir = Installer.ExtensionDir(target);
         if (!Directory.Exists(extDir)) return;
         try { Clipboard.SetText(extDir); } catch { }

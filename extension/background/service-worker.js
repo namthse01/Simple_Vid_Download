@@ -14,6 +14,7 @@ import { registerCapture } from "./capture.js";
 import * as tabState from "./tab-state.js";
 import * as jobs from "./jobs.js";
 import * as engine from "./engine-host.js";
+import * as appBridge from "./app-bridge.js";
 import * as history from "./history.js";
 import { createMenus, retitleMenus, registerMenus } from "./menus.js";
 import { getSettings, onSettingsChanged, peekSettings } from "./settings.js";
@@ -125,7 +126,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   // bộ máy tải sắp tải từ host mới → gắn Referer / Origin trước rồi mới trả lời
   if (msg.type === Msg.engineHosts) {
-    engine.allowHosts(msg.jobId, Array.isArray(msg.hosts) ? msg.hosts : [], msg.userAgent)
+    engine.allowHosts(msg.jobId, Array.isArray(msg.hosts) ? msg.hosts : [])
       .catch(() => {})
       .then(() => sendResponse({ ok: true }));
     return true;
@@ -192,6 +193,16 @@ const HANDLERS = {
   [Msg.historyQuery]: (q) => history.query(q),
   [Msg.historyRemove]: async ({ jobIds }) => { await history.remove(jobIds); broadcastUi("history"); return {}; },
   [Msg.historyClear]: async () => { await history.clear(); broadcastUi("history"); return {}; },
+
+  // popup trên trang YouTube: máy có ứng dụng DCDownload (native messaging) không
+  [Msg.appStatus]: async () => {
+    try {
+      const hello = await appBridge.connect();
+      return { ok: true, appVersion: hello.appVersion || "" };
+    } catch (e) {
+      return { ok: false, code: e.code === "APP_MISSING" || !e.code ? ErrorCode.YT_NEEDS_APP : e.code };
+    }
+  },
 
   [Msg.fileOpen]: ({ jobId }) => jobs.open(jobId),
   [Msg.fileReveal]: ({ jobId }) => jobs.open(jobId, { reveal: true }),

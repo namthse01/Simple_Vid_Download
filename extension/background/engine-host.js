@@ -8,9 +8,9 @@
 
 const OFFSCREEN_PATH = "offscreen/offscreen.html";
 const RULE_BASE = 2000;            // 1000–1999 là của direct-download.js
-const RULES_KEY = "engineRules";   // storage.session: jobId -> {ruleId, referer, hosts, userAgent}
+const RULES_KEY = "engineRules";   // storage.session: jobId -> {ruleId, referer, hosts}
 
-/** jobId -> {ruleId, referer, hosts: string[], userAgent} */
+/** jobId -> {ruleId, referer, hosts: string[]} */
 let rules = null;
 let nextRuleId = RULE_BASE;
 let creating = null;
@@ -79,15 +79,14 @@ async function toDocument(msg) {
 /**
  * Bắt đầu một tác vụ trong offscreen document.
  * @param {string} jobId
- * @param {"hls"|"pair"|"file"|"dash"|"youtube"} kind
- * @param {Object} job  tham số cho runHls / runPair / runFile / runDash / runYoutube
+ * @param {"hls"|"pair"|"file"|"dash"} kind
+ * @param {Object} job  tham số cho runHls / runPair / runFile / runDash
  * @param {string} referer  địa chỉ trang (hoặc iframe player) để gắn Referer / Origin
  */
 export async function start(jobId, kind, job, referer) {
   await loadRules();
-  // YouTube: không Referer, nhưng vẫn cần quy tắc để gắn User-Agent của client và bỏ Origin tiện ích
-  if ((referer || kind === "youtube") && !rules.has(jobId)) {
-    rules.set(jobId, { ruleId: nextRuleId++, referer: kind === "youtube" ? "" : referer, hosts: [], userAgent: "" });
+  if (referer && !rules.has(jobId)) {
+    rules.set(jobId, { ruleId: nextRuleId++, referer, hosts: [] });
     saveRules();
   }
   await ensureDocument();
@@ -124,27 +123,19 @@ export function closeWhenIdle(busy) {
 
 // ================= Referer / Origin =================
 
-/**
- * offscreen hỏi trước khi tải từ host mới (engine.hosts). userAgent: client InnerTube đang dùng
- * (tác vụ YouTube) — đổi client thì cập nhật quy tắc.
- */
-export async function allowHosts(jobId, hosts, userAgent = "") {
+/** offscreen hỏi trước khi tải từ host mới (engine.hosts). */
+export async function allowHosts(jobId, hosts) {
   await loadRules();
   const r = rules.get(jobId);
   if (!r) return;
   const merged = [...new Set([...r.hosts, ...hosts.filter((h) => typeof h === "string" && h)])];
-  const ua = typeof userAgent === "string" ? userAgent : "";
-  if (merged.length === r.hosts.length && (!ua || ua === r.userAgent)) return;
+  if (merged.length === r.hosts.length) return;
   r.hosts = merged;
-  if (ua) r.userAgent = ua;
   saveRules();
   let origin = "";
   try { origin = new URL(r.referer).origin; } catch { }
-  const headers = [];
-  if (r.referer) headers.push({ header: "referer", operation: "set", value: r.referer });
+  const headers = [{ header: "referer", operation: "set", value: r.referer }];
   if (origin && origin !== "null") headers.push({ header: "origin", operation: "set", value: origin });
-  else headers.push({ header: "origin", operation: "remove" });
-  if (r.userAgent) headers.push({ header: "user-agent", operation: "set", value: r.userAgent });
   try {
     await chrome.declarativeNetRequest.updateSessionRules({
       removeRuleIds: [r.ruleId],

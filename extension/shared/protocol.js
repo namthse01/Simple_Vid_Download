@@ -75,6 +75,12 @@ export const Kind = Object.freeze({
   EMBED: "EMBED",
 });
 
+/** Bộ cài ứng dụng DCDownload (bản mới nhất trên GitHub Releases) — cần cho YouTube. */
+export const INSTALLER_URL = "https://github.com/namthse01/Simple_Vid_Download/releases/latest/download/DCDownload-Setup.exe";
+
+/** Lỗi nghĩa là "chưa có / không mở được ứng dụng" → giao diện hiện nút tải bộ cài. */
+export const NEEDS_APP_CODES = Object.freeze(["YT_NEEDS_APP", "APP_MISSING", "AGENT_START_FAILED", "PROTOCOL_MISMATCH", "ENGINE_MISSING"]);
+
 /** Thông điệp nội bộ (content script / popup / trang ⇄ service worker). Với ứng dụng: background/app-bridge.js. */
 export const Msg = Object.freeze({
   playerReport: "player.report",
@@ -96,6 +102,7 @@ export const Msg = Object.freeze({
   historyRemove: "history.remove",
   fileOpen: "file.open",
   fileReveal: "file.reveal",
+  appStatus: "app.status",
   uiChanged: "ui.changed",
   // service worker ⇄ offscreen document (bộ máy tải)
   engineEvent: "engine.event",

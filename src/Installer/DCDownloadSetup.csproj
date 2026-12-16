@@ -17,6 +17,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- ID tiện ích trên Chrome Web Store / Edge Add-ons: một nguồn chung với app -->
+    <Compile Include="..\SimpleVidDownload\Services\Companion\StoreListing.cs" Link="StoreListing.cs" />
     <Resource Include="..\SimpleVidDownload\appicon.ico" Link="appicon.ico" />
     <!-- Bản app tự chứa runtime, do build-installer.ps1 tạo ra trước khi build cái này -->
     <EmbeddedResource Include="payload\DCDownload.exe" Condition="Exists('payload\DCDownload.exe')">

@@ -8,8 +8,6 @@
 //  runFile — một file MP4 mà máy chủ đòi Referer: chrome.downloads không gắn được Referer
 //            (quy tắc DNR không áp vào request của downloads), nên tải ở đây rồi mới lưu.
 //  runDash — manifest DASH (.mpd): chọn bản hình ≤ chất lượng + bản tiếng, tải init + các mảnh, ghép.
-//  runYoutube — hỏi InnerTube API lấy link định dạng thật (shared/youtube.js), tải hình + tiếng theo
-//            khúc 10 MB rồi ghép; client cuối (iOS) trả playlist HLS → runHls.
 //
 // Kết quả là danh sách Blob nhỏ (trình duyệt tự đẩy xuống đĩa khi lớn), gộp thành một Blob video/mp4.
 // Không ghi cookie / header ở đâu cả — fetch dùng phiên của trình duyệt (credentials: "include"),
@@ -18,7 +16,6 @@
 import { isPlaylist, isMaster, parseMaster, parseMedia, pickVariant, pickAudio, ivFor, segmentsAreFmp4, decodePlaylist, stripTsPrefix } from "../shared/hls.js";
 import { mergeAv, Mp4Error, FragmentClock, stripSegmentBoxes } from "../shared/mp4merge.js";
 import { parseMpd, pickDash } from "../shared/dash.js";
-import { CLIENTS, YT_CHUNK, playerRequest, unplayableReason, pickYoutubeFormats, chunkUrls } from "../shared/youtube.js";
 
 export class EngineError extends Error {
   constructor(code, detail = "") { super(code + (detail ? ": " + detail : "")); this.code = code; this.detail = detail; }
@@ -33,14 +30,14 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 
 // ================= mạng =================
 
-async function fetchRetry(url, { signal, range, as = "bytes", onBytes, credentials = "include" } = {}) {
+async function fetchRetry(url, { signal, range, as = "bytes", onBytes } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     if (signal?.aborted) throw new EngineError("CANCELLED");
     try {
       const headers = {};
       if (range) headers.Range = `bytes=${range.offset}-${range.offset + range.length - 1}`;
-      const res = await fetch(url, { headers, credentials, signal, cache: "no-store" });
+      const res = await fetch(url, { headers, credentials: "include", signal, cache: "no-store" });
       if (res.status === 401 || res.status === 403) throw new EngineError("SESSION_EXPIRED", `HTTP ${res.status} ${short(url)}`);
       if (res.status === 404 || res.status === 410) throw new EngineError("DOWNLOAD_FAILED", `HTTP ${res.status} ${short(url)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -510,135 +507,4 @@ export async function runDash(job, ctl) {
   const a = (await downloadRep(audio, { signal, meter, onSegment, keepBytes: true })).bytes();
   ctl.progress({ stage: "mergeAv", progress: null, etaSec: null, speedBps: null });
   return merge(v, a);
-}
-
-// ================= YouTube =================
-
-const YT_API = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
-
-/** Hỏi InnerTube /player bằng một client ứng dụng (không cookie). */
-async function youtubePlayer(client, videoId, ctl) {
-  await ctl.allowHosts(["www.youtube.com", "googlevideo.com"], { userAgent: client.userAgent });
-  let res;
-  try {
-    res = await fetch(YT_API, {
-      method: "POST",
-      credentials: "omit",
-      cache: "no-store",
-      signal: ctl.signal,
-      headers: {
-        "Content-Type": "application/json",
-        "X-YouTube-Client-Name": String(client.nameId),
-        "X-YouTube-Client-Version": client.client.clientVersion,
-      },
-      body: JSON.stringify(playerRequest(client, videoId)),
-    });
-  } catch (e) {
-    if (ctl.signal.aborted) throw new EngineError("CANCELLED");
-    throw new EngineError("DOWNLOAD_FAILED", "không gọi được YouTube: " + (e?.message || e));
-  }
-  if (!res.ok) throw new EngineError("DOWNLOAD_FAILED", `YouTube player API HTTP ${res.status}`);
-  return res.json();
-}
-
-/** Tải một định dạng googlevideo theo khúc (song song, ghi thẳng vào đúng chỗ). */
-async function fetchFormat(fmt, { signal, onBytes, chunkSize = YT_CHUNK }) {
-  const length = Number(fmt.contentLength || 0);
-  if (!length) return fetchRetry(fmt.url, { signal, onBytes, credentials: "omit" });
-  const out = new Uint8Array(length);
-  const chunks = chunkUrls(fmt.url, length, chunkSize);
-  await forEachSegment(chunks, {
-    concurrency: 4,
-    fetchOne: (c) => fetchRetry(c.url, { signal, onBytes, credentials: "omit" }),
-    consume: async (data, _c, i) => {
-      if (i * chunkSize + data.length > length) throw new EngineError("DOWNLOAD_FAILED", "googlevideo trả dư dữ liệu");
-      out.set(data, i * chunkSize);
-    },
-  });
-  return out;
-}
-
-/**
- * @param {{videoId: string, maxHeight: number, live: boolean, chunkSize?: number}} job
- *   chunkSize: chỉ để test (mặc định YT_CHUNK)
- */
-export async function runYoutube(job, ctl) {
-  const { signal } = ctl;
-  ctl.progress({ stage: "fetching", progress: null });
-  const errors = [];
-
-  for (const client of CLIENTS) {
-    if (signal.aborted) throw new EngineError("CANCELLED");
-    let resp;
-    try {
-      resp = await youtubePlayer(client, job.videoId, ctl);
-    } catch (e) {
-      if (e.code === "CANCELLED") throw e;
-      errors.push(`${client.key}: ${e.detail || e.message}`);
-      continue;
-    }
-    const why = unplayableReason(resp);
-    if (why) { errors.push(`${client.key}: ${why}`); ctl.log(`YouTube (${client.key}) từ chối: ${why}`); continue; }
-
-    const details = resp.videoDetails || {};
-    if (details.title) ctl.progress({ title: details.title });
-    const sd = resp.streamingData || {};
-    if (sd.licenseInfos?.length || (sd.adaptiveFormats || []).some((f) => f.drmFamilies)) throw new EngineError("DRM", "video YouTube có DRM (phim mua / thuê)");
-
-    // livestream hoặc client chỉ dùng HLS
-    const live = !!(details.isLive || job.live);
-    if (sd.hlsManifestUrl && (live || client.format === "hls")) {
-      ctl.log(`YouTube (${client.key}) → playlist HLS${live ? " (trực tiếp)" : ""}`);
-      try {
-        return await runHls({ url: sd.hlsManifestUrl, maxHeight: job.maxHeight, live }, ctl);
-      } catch (e) {
-        if (e.code === "CANCELLED" || e.code === "DRM") throw e;
-        errors.push(`${client.key} HLS: ${e.detail || e.message}`);
-        continue;
-      }
-    }
-    if (client.format !== "url") { errors.push(`${client.key}: không có playlist HLS`); continue; }
-
-    const { video, audio, progressive } = pickYoutubeFormats(sd, job.maxHeight);
-    if (!video && !progressive) { errors.push(`${client.key}: không có định dạng tải thẳng được`); continue; }
-
-    const meter = new Meter(ctl);
-    try {
-      if (progressive) {
-        ctl.log(`YouTube (${client.key}) · bản progressive ${progressive.height || "?"}p (itag ${progressive.itag})`);
-        ctl.progress({ actualHeight: progressive.height || 0 });
-        const total = Number(progressive.contentLength || 0);
-        const bytes = await fetchFormat(progressive, {
-          signal,
-          chunkSize: job.chunkSize,
-          onBytes: (n) => {
-            meter.add(n);
-            const eta = total && meter.speed ? Math.round((total - meter.bytes) / meter.speed) : null;
-            meter.emit({ stage: "dlFile", progress: total ? (meter.bytes / total) * 100 : null, etaSec: eta });
-          },
-        });
-        return new Blob([bytes], { type: "video/mp4" });
-      }
-
-      ctl.log(`YouTube (${client.key}) · hình ${video.height}p${video.fps > 30 ? video.fps : ""} ${video.codecs} (itag ${video.itag})`
-        + ` + tiếng ${audio.codecs} ${Math.round((audio.bitrate || 0) / 1000)} kbps (itag ${audio.itag})`);
-      ctl.progress({ actualHeight: video.height || 0 });
-      const total = Number(video.contentLength || 0) + Number(audio.contentLength || 0);
-      const tick = (stage) => (n) => {
-        meter.add(n);
-        const eta = total && meter.speed ? Math.round((total - meter.bytes) / meter.speed) : null;
-        meter.emit({ stage, progress: total ? (meter.bytes / total) * 100 : null, etaSec: eta });
-      };
-      const v = await fetchFormat(video, { signal, onBytes: tick("dlVideo"), chunkSize: job.chunkSize });
-      const a = await fetchFormat(audio, { signal, onBytes: tick("dlAudio"), chunkSize: job.chunkSize });
-      ctl.progress({ stage: "mergeAv", progress: null, etaSec: null, speedBps: null });
-      return merge(v, a);
-    } catch (e) {
-      if (e.code === "CANCELLED" || e.code === "MERGE_FAILED") throw e;
-      // googlevideo từ chối link của client này (403...) → thử client sau
-      errors.push(`${client.key}: ${e.detail || e.message}`);
-      ctl.log(`YouTube (${client.key}) tải lỗi: ${e.detail || e.message} — thử cách khác`);
-    }
-  }
-  throw new EngineError("DOWNLOAD_FAILED", "YouTube: " + errors.join(" | "));
 }

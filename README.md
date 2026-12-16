@@ -13,13 +13,13 @@ browser extension — including the part where it sniffs the video out of a page
 
 | | Cách làm |
 |---|---|
-| **1. File cài đặt** *(dễ nhất)* | Tải **`DCDownload-Setup.exe`** ở [Releases](https://github.com/namthse01/Simple_Vid_Download/releases) → nháy đúp → bấm **Cài đặt** |
+| **1. File cài đặt** *(dễ nhất)* | Tải **`DCDownload-Setup.exe`** ở [Releases](https://github.com/namthse01/Simple_Vid_Download/releases) → **nháy đúp là xong** (tự cài, tự tải engine) |
 | **2. Bản chạy ngay** | Tải **`DCDownload-portable.zip`** → giải nén → chạy `DCDownload.exe` |
 | **3. Từ mã nguồn** | `git clone` repo này → chạy `setup.ps1` *(cần .NET SDK 10)* |
 
-Cách 1 và 2 **không cần cài .NET, Python hay gì khác**. Chỉ Windows 10/11.
+Cách 1 và 2 **không cần cài .NET, Python hay gì khác**. Chỉ Windows 10/11. Muốn chọn thư mục hay bỏ công cụ AI thì chạy `DCDownload-Setup.exe /custom`.
 
-<sub>**EN** — 1: grab `DCDownload-Setup.exe` from Releases, double-click, hit install. 2: unzip
+<sub>**EN** — 1: grab `DCDownload-Setup.exe` from Releases and double-click — that is the whole install (`/custom` to pick options). 2: unzip
 `DCDownload-portable.zip` and run `DCDownload.exe`. 3: clone and run `setup.ps1` (needs .NET SDK 10).
 Options 1 and 2 need nothing pre-installed.</sub>
 
@@ -43,8 +43,11 @@ traffic and grabs the stream URL out of pages yt-dlp doesn't know how to parse.
 
 ### Just want to use it? Run the installer
 
-Grab **`DCDownload-Setup.exe`**, double-click, pick a folder, done. It puts the app in place, pulls
-the engines down with a progress bar, and adds Start Menu and Desktop shortcuts. The app then shows
+Grab **`DCDownload-Setup.exe`** and double-click it. That is all: it starts installing on its own,
+puts the app in place, pulls the engines down with a progress bar, registers the app for the
+browser extension, and adds Start Menu and Desktop shortcuts. A **Cancel** button stops it midway.
+Run it again later to update in place. To pick the folder or skip AI upscaling, start it with
+`DCDownload-Setup.exe /custom`. The app then shows
 up in Windows' *Installed apps* list like any other program, so you can remove it from there.
 
 The target machine needs **nothing** installed first — no .NET, no Python. The setup carries the
@@ -52,7 +55,7 @@ whole app (including the .NET runtime) inside it.
 
 - Installer size: ~118 MB · downloads ~250 MB of engines during install · ~615 MB once installed
 - Installs per-user into `%LOCALAPPDATA%\Programs\DCDownload`, so it never asks for admin rights
-- The AI upscaling tool (+51 MB) is a checkbox — untick it if you do not want it
+- The AI upscaling tool (+51 MB) is included; `/custom` lets you untick it
 
 To build the installer yourself:
 
@@ -61,7 +64,13 @@ powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
 It publishes the app self-contained, embeds it into the setup program, and writes
-`dist\DCDownload-Setup.exe`.
+`dist\DCDownload-Setup.exe`, `dist\DCDownload-portable.zip` and `dist\extension-store.zip` (the
+extension without its dev `key`, ready to upload to the Chrome Web Store / Edge Add-ons).
+
+**Releases are built by GitHub Actions.** Push a tag such as `v2.2.0`
+(`git tag v2.2.0; git push origin v2.2.0`) and `.github/workflows/release.yml` runs the extension
+tests, downloads the engines (`tools/get-engines.ps1`), runs `build-installer.ps1` and attaches the
+three files to a GitHub Release. It can also be started by hand from the *Actions* tab.
 
 ### Build and install (once, after cloning)
 
@@ -164,9 +173,11 @@ The `extension\` folder is a Manifest V3 extension that does Capture mode inside
 browser**, with the session you are already logged into. It downloads **by itself**: the app is
 only needed for YouTube.
 
-**Install** (it is not on the Chrome Web Store): open `chrome://extensions` → turn on
-*Developer mode* → **Load unpacked** → pick the `extension\` folder (from the repo, or
-`%LOCALAPPDATA%\Programs\DCDownload\extension` after running the installer).
+**Install:** once the extension is on the Chrome Web Store / Edge Add-ons and its ID is filled in
+`Services/Companion/StoreListing.cs`, the installer registers it with the browser, which then offers
+to turn it on by itself, and the installer opens its store page. Until then: open
+`chrome://extensions` → turn on *Developer mode* → **Load unpacked** → pick the `extension\` folder
+(from the repo, or `%LOCALAPPDATA%\Programs\DCDownload\extension` after running the installer).
 
 **Use it:** play the video, click the DCDownload icon and pick a line from the list, then press
 **Download**. The badge shows how many videos it caught. A **Download** button also appears on
@@ -193,9 +204,10 @@ It also finds videos that sites try to hide:
 Streams from ad hosts stay in the list marked **"ad?"**. They are never picked automatically
 while a real video exists.
 
-**YouTube needs the app.** Install it (or, when building from source, run
-`app\DCDownload.exe --register-host` once). The extension then reaches the app over native
-messaging, and the file is saved in the app's download folder.
+**YouTube needs the app.** YouTube blocks downloading from inside the browser, so the extension
+hands YouTube links to the app over native messaging and the file is saved in the app's download
+folder. If the app is missing, the popup says so and shows a **Get the DCDownload app** button that
+downloads the installer. When building from source, run `app\DCDownload.exe --register-host` once.
 
 **Privacy:** the extension never reads your cookies. Requests carry the browser's own session.
 The page's Referer lives only in in-memory session rules and is never written to disk or to logs.
@@ -280,7 +292,8 @@ Simple_Vid_Download\
 │  ├─ content\                   ← overlay button, disguised-stream detection
 │  └─ popup\ jobs\ options\      ← extension pages
 ├─ tests\extension\              ← Node tests for the extension (npm test)
-├─ tools\                        ← extension key/ID, icons, native-messaging test (nm-ping.ps1)
+├─ tools\                        ← engine download (get-engines.ps1), extension key/ID, icons, nm-ping.ps1
+├─ .github\workflows\release.yml ← tag v* → build + GitHub Release
 ├─ setup.ps1                     ← downloads engines, builds, makes the shortcut
 ├─ app\                          ← build output, DCDownload.exe (not in git)
 ├─ bin\                          ← yt-dlp, ffmpeg, ffprobe, deno (not in git)
@@ -320,8 +333,10 @@ và chộp link stream ngay cả với những trang yt-dlp không đọc đư�
 
 ### Chỉ muốn dùng thôi? Chạy file cài đặt
 
-Lấy file **`DCDownload-Setup.exe`**, nháy đúp, chọn thư mục, xong. Nó tự đặt app vào chỗ, tải engine
-kèm thanh tiến độ, tạo shortcut ở Start Menu và Desktop. Sau đó app hiện trong danh sách *Ứng dụng đã
+Lấy file **`DCDownload-Setup.exe`** rồi nháy đúp. Vậy là xong: nó tự bắt đầu cài, đặt app vào chỗ,
+tải engine kèm thanh tiến độ, đăng ký app cho tiện ích trình duyệt, tạo shortcut ở Start Menu và
+Desktop. Nút **Huỷ** dừng giữa chừng được. Chạy lại lần nữa để cập nhật đè lên bản cũ. Muốn chọn thư
+mục hay bỏ công cụ AI thì chạy `DCDownload-Setup.exe /custom`. Sau đó app hiện trong danh sách *Ứng dụng đã
 cài* của Windows như mọi phần mềm khác, muốn gỡ thì gỡ ngay ở đó.
 
 Máy nhận **không cần cài gì trước** — không .NET, không Python. File cài mang sẵn cả app lẫn .NET
@@ -329,7 +344,7 @@ runtime bên trong.
 
 - File cài ~118 MB · lúc cài tải thêm ~250 MB engine · cài xong chiếm ~615 MB
 - Cài theo người dùng vào `%LOCALAPPDATA%\Programs\DCDownload` nên **không cần quyền admin**
-- Công cụ nâng cấp AI (+51 MB) là một ô tick — không cần thì bỏ tick
+- Công cụ nâng cấp AI (+51 MB) được cài kèm; dùng `/custom` nếu muốn bỏ
 
 Muốn tự đóng gói file cài:
 
@@ -337,7 +352,14 @@ Muốn tự đóng gói file cài:
 powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
-Script build app kèm sẵn runtime, nhúng vào trình cài, rồi xuất ra `dist\DCDownload-Setup.exe`.
+Script build app kèm sẵn runtime, nhúng vào trình cài, rồi xuất ra `dist\DCDownload-Setup.exe`,
+`dist\DCDownload-portable.zip` và `dist\extension-store.zip` (tiện ích đã bỏ `key` dùng khi dev,
+để nộp lên Chrome Web Store / Edge Add-ons).
+
+**Bản phát hành do GitHub Actions build.** Đẩy một tag như `v2.2.0`
+(`git tag v2.2.0; git push origin v2.2.0`) là `.github/workflows/release.yml` chạy test tiện ích, tải
+engine (`tools/get-engines.ps1`), chạy `build-installer.ps1` rồi gắn ba file vào một GitHub Release.
+Cũng có thể chạy tay ở tab *Actions*.
 
 ### Cài đặt cho người sửa code (sau khi clone)
 
@@ -433,8 +455,10 @@ Thư mục `extension\` là một tiện ích Manifest V3. Nó làm việc của
 **trình duyệt của bạn**, với phiên bạn đang đăng nhập, và **tự tải**, không cần app. Chỉ có YouTube
 là phải nhờ app.
 
-**Cài** (chưa có trên Chrome Web Store): mở `chrome://extensions` → bật *Developer mode* →
-**Load unpacked** → chọn thư mục `extension\` (trong repo, hoặc
+**Cài:** khi tiện ích đã lên Chrome Web Store / Edge Add-ons và ID đã điền vào
+`Services/Companion/StoreListing.cs`, file cài đặt sẽ đăng ký tiện ích với trình duyệt (trình duyệt tự
+hỏi bật) và mở trang cửa hàng của nó. Trong lúc chưa có: mở `chrome://extensions` → bật
+*Developer mode* → **Load unpacked** → chọn thư mục `extension\` (trong repo, hoặc
 `%LOCALAPPDATA%\Programs\DCDownload\extension` nếu đã chạy file cài đặt).
 
 **Dùng:** phát video, bấm biểu tượng DCDownload, chọn dòng trong danh sách rồi bấm **Tải xuống**.
@@ -462,9 +486,10 @@ Tiện ích còn bắt được video mà trang cố giấu:
 Luồng từ host quảng cáo vẫn hiện, kèm chữ **"quảng cáo?"**, và không bao giờ tự được chọn khi
 còn video thật.
 
-**YouTube cần app.** Cài app (hoặc, nếu tự build từ mã nguồn, chạy
-`app\DCDownload.exe --register-host` một lần). Khi đó tiện ích gọi app qua native messaging, và
-file lưu vào thư mục tải của app.
+**YouTube cần app.** YouTube chặn tải ngay trong trình duyệt, nên tiện ích chuyển link YouTube cho
+app qua native messaging, file lưu vào thư mục tải của app. Nếu máy chưa có app, popup báo và hiện
+nút **Tải ứng dụng DCDownload** để tải file cài đặt. Nếu tự build từ mã nguồn, chạy
+`app\DCDownload.exe --register-host` một lần.
 
 **Riêng tư:** tiện ích không đọc cookie; request tự mang phiên của trình duyệt. Referer của trang
 chỉ nằm trong quy tắc phiên (RAM), không ghi xuống đĩa hay log.
@@ -546,7 +571,8 @@ Simple_Vid_Download\
 │  ├─ content\                   ← nút tải nổi, nhận luồng bị ngụy trang
 │  └─ popup\ jobs\ options\      ← các trang của tiện ích
 ├─ tests\extension\              ← test Node cho tiện ích (npm test)
-├─ tools\                        ← khoá / ID tiện ích, icon, thử native messaging (nm-ping.ps1)
+├─ tools\                        ← tải engine (get-engines.ps1), khoá / ID tiện ích, icon, nm-ping.ps1
+├─ .github\workflows\release.yml ← tag v* → build + GitHub Release
 ├─ setup.ps1                     ← tải engine, build, tạo shortcut
 ├─ app\                          ← bản build, DCDownload.exe (không đưa lên git)
 ├─ bin\                          ← yt-dlp, ffmpeg, ffprobe, deno (không đưa lên git)

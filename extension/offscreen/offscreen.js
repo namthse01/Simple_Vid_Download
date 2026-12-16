@@ -3,16 +3,15 @@
 // Chỉ có chrome.runtime ở đây — mọi việc cần API khác (DNR, downloads) nhờ service worker làm.
 //
 // Worker → trang (target "offscreen"):
-//   engine.start {jobId, kind: "hls"|"pair"|"file"|"dash"|"youtube", job}  engine.cancel {jobId}  engine.stop {jobId}
+//   engine.start {jobId, kind: "hls"|"pair"|"file"|"dash", job}  engine.cancel {jobId}  engine.stop {jobId}
 //   engine.revoke {blobUrl}                         engine.active → {jobIds}
 // Trang → worker:
 //   engine.event {jobId, ev: "progress"|"log"|"done"|"failed", ...}
-//   engine.hosts {jobId, hosts, userAgent?} (chờ trả lời: worker gắn Referer/Origin — và User-Agent
-//                của client YouTube — cho các host này rồi mới tải)
+//   engine.hosts {jobId, hosts} (chờ trả lời: worker gắn Referer/Origin cho các host này rồi mới tải)
 
-import { runHls, runPair, runFile, runDash, runYoutube } from "./engine.js";
+import { runHls, runPair, runFile, runDash } from "./engine.js";
 
-const RUNNERS = { hls: runHls, pair: runPair, file: runFile, dash: runDash, youtube: runYoutube };
+const RUNNERS = { hls: runHls, pair: runPair, file: runFile, dash: runDash };
 
 /** jobId -> {abort: AbortController, stop: boolean} */
 const running = new Map();
@@ -34,10 +33,10 @@ async function run(jobId, kind, job) {
     progress: (patch) => emit(jobId, "progress", { patch }),
     log: (line) => emit(jobId, "log", { line }),
     stopRequested: () => entry.stop,
-    allowHosts: async (hosts, { userAgent } = {}) => {
+    allowHosts: async (hosts) => {
       const list = [...new Set(hosts.filter(Boolean))];
       if (!list.length) return;
-      try { await chrome.runtime.sendMessage({ type: "engine.hosts", jobId, hosts: list, userAgent }); } catch { }
+      try { await chrome.runtime.sendMessage({ type: "engine.hosts", jobId, hosts: list }); } catch { }
     },
   };
   try {

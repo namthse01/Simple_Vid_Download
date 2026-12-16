@@ -2,7 +2,7 @@
 // Tác vụ chỉ mang mã (state / stage / errorCode); chữ hiển thị dịch ở đây.
 
 import { t, errorText } from "./loc.js";
-import { isFinal } from "./protocol.js";
+import { isFinal, INSTALLER_URL, NEEDS_APP_CODES } from "./protocol.js";
 
 /** Mã stage → khoá loc. */
 const STAGE_KEY = {
@@ -117,6 +117,9 @@ export function renderJob(snap, ctx) {
       act.append(button("openVideo", () => run({ type: "file.open", jobId: snap.jobId }), "small primary"));
       act.append(button("jobReveal", () => run({ type: "file.reveal", jobId: snap.jobId })));
     }
+    if (NEEDS_APP_CODES.includes(snap.errorCode)) {
+      act.append(button("getApp", () => openInstaller(), "small primary"));
+    }
     if (snap.state === "failed" || snap.state === "interrupted" || snap.state === "cancelled") {
       act.append(button("jobRetry", () => run({ type: "job.retry", jobId: snap.jobId })));
     }
@@ -124,6 +127,11 @@ export function renderJob(snap, ctx) {
   if (!ctx.compact && ctx.onLog) act.append(button("jobLog", () => ctx.onLog(snap), "small ghost"));
   if (act.childElementCount) box.append(act);
   return box;
+}
+
+/** Mở trang tải bộ cài ứng dụng DCDownload (cần cho YouTube). */
+export function openInstaller() {
+  chrome.tabs.create({ url: INSTALLER_URL }).catch(() => window.open(INSTALLER_URL, "_blank"));
 }
 
 /** Gửi tin cho service worker; lỗi kênh (worker đang khởi động lại) → {error}. */

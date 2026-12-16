@@ -3,7 +3,7 @@
 
 import { t, applyDataT, getLanguage, onLanguageChanged, errorText } from "../shared/loc.js";
 import { isFinal } from "../shared/protocol.js";
-import { renderJob, send, QUALITY_KEYS } from "../shared/job-view.js";
+import { renderJob, send, QUALITY_KEYS, openInstaller } from "../shared/job-view.js";
 import { getSettings, updateSettings, onSettingsChanged } from "../background/settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +15,7 @@ let settings = null;
 let tabJobs = [];
 let busy = false;
 let lastError = null;
+let appOk = null;          // trang YouTube: máy có ứng dụng DCDownload không (null = chưa hỏi)
 
 // ================= vẽ =================
 
@@ -88,9 +89,11 @@ function renderControls() {
   const drm = !!tabView?.drm;
   // trang YouTube: chưa bắt được luồng nào vẫn tải được theo mã video
   const ytOnly = !chosen && !!tabView?.youtubeId;
-  btn.disabled = busy || drm || (!ytOnly && (!chosen || !chosen.supported));
+  const noApp = isYoutubeContext() && appOk === false;
+  btn.disabled = busy || drm || noApp || (!ytOnly && (!chosen || !chosen.supported));
 
   if (drm) showNotice(t("errDrm"), "bad");
+  else if (noApp) showNotice(t("popYoutubeNeedsApp"), "warn", "", { key: "getApp", onClick: openInstaller });
   else if (lastError) showError(lastError);
   else if (chosen && !chosen.supported) showNotice(t(chosen.why), "warn");
   else if (ytOnly) showNotice(t("popYoutubeReady"), "info");
@@ -108,13 +111,21 @@ function renderJobs() {
   }
 }
 
-function showNotice(text, kind = "warn", extra = "") {
+function showNotice(text, kind = "warn", extra = "", action = null) {
   const n = $("notice");
   n.textContent = text;
   if (extra) {
     const p = document.createElement("p");
     p.textContent = extra;
     n.append(p);
+  }
+  if (action) {
+    const b = document.createElement("button");
+    b.className = "small primary";
+    b.textContent = t(action.key);
+    b.style.marginTop = "8px";
+    b.addEventListener("click", action.onClick);
+    n.append(document.createElement("br"), b);
   }
   n.className = "notice" + (kind === "bad" ? " bad" : kind === "info" ? " info" : "");
 }
@@ -146,11 +157,22 @@ function renderAll() {
 
 // ================= dữ liệu =================
 
+/** Trang video YouTube, hoặc luồng đang chọn là googlevideo (YouTube nhúng) → cần ứng dụng. */
+function isYoutubeContext() {
+  if (tabView?.youtubeId) return true;
+  const host = chosenStream()?.host || "";
+  return host === "googlevideo.com" || host.endsWith(".googlevideo.com");
+}
+
 async function loadTab() {
   const v = await send({ type: "tab.get", tabId });
   if (!v?.error) tabView = v;
   renderStreams();
   renderControls();
+  if (appOk === null && isYoutubeContext()) {
+    appOk = false === (await send({ type: "app.status" }))?.ok ? false : true;
+    renderControls();
+  }
 }
 
 async function loadJobs() {

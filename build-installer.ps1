@@ -50,6 +50,34 @@ Remove-Item $extZip -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $extDir '*') -DestinationPath $extZip -CompressionLevel Optimal
 Ok ('extension.zip  ' + [math]::Round((Get-Item $extZip).Length / 1KB) + ' KB')
 
+# ---- 2c. Goi cho Chrome Web Store / Edge Add-ons: bo truong "key" (Store tu cap ID rieng) ----
+# Nen bang ZipArchive voi duong dan dung "/" - Compress-Archive cua Windows PowerShell 5.1 ghi "\"
+# va Store bao khong thay manifest.json.
+function New-ZipFromDir([string]$dir, [string]$zipPath) {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+    $zip = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
+    try {
+        $base = (Resolve-Path $dir).Path.TrimEnd('\') + '\'
+        foreach ($f in Get-ChildItem $dir -Recurse -File) {
+            $name = $f.FullName.Substring($base.Length).Replace('\', '/')
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, 'Optimal')
+        }
+    } finally { $zip.Dispose() }
+}
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+$storeStage = Join-Path $env:TEMP ('dcd_store_' + [guid]::NewGuid().ToString('N').Substring(0,8))
+Copy-Item $extDir $storeStage -Recurse -Force
+$mfPath = Join-Path $storeStage 'manifest.json'
+$mfText = [IO.File]::ReadAllText($mfPath)
+$mfText = [regex]::Replace($mfText, '\s*"key"\s*:\s*"[^"]*"\s*,', '')
+if ($mfText -match '"key"') { throw 'Khong bo duoc truong "key" khoi manifest.json' }
+[IO.File]::WriteAllText($mfPath, $mfText, (New-Object System.Text.UTF8Encoding $false))
+$storeZip = Join-Path $dist 'extension-store.zip'
+New-ZipFromDir $storeStage $storeZip
+Remove-Item $storeStage -Recurse -Force -ErrorAction SilentlyContinue
+Ok ('dist\extension-store.zip  ' + [math]::Round((Get-Item $storeZip).Length / 1KB) + ' KB  (nop len Chrome Web Store / Edge Add-ons)')
+
 # ---- 3. Chep bo style sang trinh cai ----
 # Phai chep THAT vao thu muc project: lien ket file XAML tu project khac
 # khong duoc MSBuild dua vao assembly (app se loi 'Cannot locate resource').
@@ -103,5 +131,5 @@ if (Test-Path (Join-Path $binDir 'yt-dlp.exe')) {
 Write-Host ''
 Ok ('dist\DCDownload-Setup.exe  ' + [math]::Round((Get-Item $setup).Length / 1MB, 1) + ' MB')
 Write-Host ''
-Write-Host 'XONG! Gui file dist\DCDownload-Setup.exe cho ai muon dung.' -ForegroundColor Green
+Write-Host 'XONG! Gui file dist\DCDownload-Setup.exe cho ai muon dung (nhay dup la tu cai, /custom de chon thu muc).' -ForegroundColor Green
 Write-Host 'May nhan KHONG can cai .NET, Python hay gi khac.' -ForegroundColor Green

@@ -223,11 +223,7 @@ export async function onEngineEvent(msg) {
       return;
     }
     case "failed": {
-      let code = msg.errorCode || ErrorCode.DOWNLOAD_FAILED;
-      // YouTube trong trình duyệt bị chặn và máy không có ứng dụng → hướng dẫn cài ứng dụng
-      if (j.meta.spec?.kind === "youtube" && j.meta.appMissing && code !== ErrorCode.CANCELLED && code !== ErrorCode.DRM) {
-        code = ErrorCode.YT_NEEDS_APP;
-      }
+      const code = msg.errorCode || ErrorCode.DOWNLOAD_FAILED;
       if (msg.detail && code !== ErrorCode.CANCELLED) logLine(j, "lỗi: " + msg.detail);
       await engine.release(j.snap.jobId);
       applyPatch(j.snap.jobId, {
@@ -285,7 +281,6 @@ async function pump() {
       pair: "bắt đầu: tải hình + tiếng rồi ghép",
       file: "bắt đầu: tải file qua bộ máy tải (máy chủ đòi Referer)",
       dash: "bắt đầu: tải manifest DASH",
-      youtube: "bắt đầu: hỏi YouTube link video",
     }[j.meta.spec.kind] || "bắt đầu: tải playlist HLS");
     changed();
     engine.start(j.snap.jobId, j.meta.spec.kind, j.meta.spec.job, j.meta.referer).catch((e) => {
@@ -459,7 +454,9 @@ async function createStreamJob(src, overrides = {}) {
 }
 
 /**
- * Video YouTube theo mã: bộ máy tải hỏi InnerTube API lấy link thật (offscreen/engine.js runYoutube).
+ * Video YouTube theo mã: giao cho ứng dụng DCDownload (yt-dlp) qua native messaging. YouTube chặn tải
+ * ngay trong trình duyệt ("Sign in to confirm you're not a bot"), nên không có ứng dụng thì báo
+ * YT_NEEDS_APP — giao diện hiện nút tải bộ cài (INSTALLER_URL).
  * @param {string} videoId
  * @param {{pageTitle?: string, tabId?: number|null, incognito?: boolean, live?: boolean}} src
  */
@@ -470,45 +467,35 @@ async function createYoutubeJob(videoId, src, overrides = {}) {
   const watchUrl = "https://www.youtube.com/watch?v=" + videoId;
   const live = !!src.live;
   const title = titleFor(src.pageTitle, videoId);
-  const base = { tabId: src.tabId ?? null, pageUrl: watchUrl, incognito: !!src.incognito, quality, referer: "" };
 
-  // 1) ứng dụng DCDownload (yt-dlp) — cách tải YouTube chắc chắn nhất
-  let appError = null;
+  let hello;
   try {
-    const hello = await app.connect();
-    const entry = addLocal(jobId,
-      { title, url: watchUrl, live, requestedHeight: maxHeightFor(quality), engine: "app", state: "queued", stage: "fetching" },
-      { ...base, engine: "app" });
-    logLine(entry, `YouTube · ${videoId} → ứng dụng DCDownload ${hello.appVersion || ""} (yt-dlp)`);
-    try {
-      await app.request("job.create", {
-        jobId,
-        source: { type: "page", url: watchUrl },
-        pageUrl: watchUrl,
-        title,
-        quality,              // 0..4 trùng nghĩa với ô chất lượng của ứng dụng
-        playlist: false,
-        upscaleTarget: 0,
-        folder: "",           // thư mục tải mặc định của ứng dụng
-        live,
-        incognito: !!src.incognito,
-      });
-    } catch (e) {
-      logLine(entry, "ứng dụng từ chối: " + (e.code || "") + (e.detail ? " (" + e.detail + ")" : ""));
-      applyPatch(jobId, { state: "failed", errorCode: e.code || ErrorCode.DOWNLOAD_FAILED, stage: "", finishedAt: Date.now() });
-    }
-    return { jobId, engine: "app" };
+    hello = await app.connect();
   } catch (e) {
-    appError = e;
+    throw new JobError(e.code === "APP_MISSING" || !e.code ? ErrorCode.YT_NEEDS_APP : e.code, e.detail || "");
   }
-
-  // 2) không có ứng dụng → thử trong trình duyệt (YouTube hay chặn cách này)
   const entry = addLocal(jobId,
-    { title, url: watchUrl, live, requestedHeight: maxHeightFor(quality), engine: "engine" },
-    { ...base, engine: "engine", appMissing: true, spec: { kind: "youtube", job: { videoId, maxHeight: maxHeightFor(quality), live } } });
-  logLine(entry, `YouTube · ${videoId}${live ? " · trực tiếp" : ""} — không nối được ứng dụng DCDownload (${appError?.code || "?"}), thử tải trong trình duyệt`);
-  pump();
-  return { jobId, engine: "engine" };
+    { title, url: watchUrl, live, requestedHeight: maxHeightFor(quality), engine: "app", state: "queued", stage: "fetching" },
+    { tabId: src.tabId ?? null, pageUrl: watchUrl, incognito: !!src.incognito, quality, referer: "", engine: "app" });
+  logLine(entry, `YouTube · ${videoId} → ứng dụng DCDownload ${hello.appVersion || ""} (yt-dlp)`);
+  try {
+    await app.request("job.create", {
+      jobId,
+      source: { type: "page", url: watchUrl },
+      pageUrl: watchUrl,
+      title,
+      quality,              // 0..4 trùng nghĩa với ô chất lượng của ứng dụng
+      playlist: false,
+      upscaleTarget: 0,
+      folder: "",           // thư mục tải mặc định của ứng dụng
+      live,
+      incognito: !!src.incognito,
+    });
+  } catch (e) {
+    logLine(entry, "ứng dụng từ chối: " + (e.code || "") + (e.detail ? " (" + e.detail + ")" : ""));
+    applyPatch(jobId, { state: "failed", errorCode: e.code || ErrorCode.DOWNLOAD_FAILED, stage: "", finishedAt: Date.now() });
+  }
+  return { jobId, engine: "app" };
 }
 
 /**
