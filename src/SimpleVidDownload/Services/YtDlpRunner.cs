@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -383,12 +383,17 @@ public class YtDlpRunner
         //  - Từ 1440p trở lên YouTube chỉ có VP9 hoặc AV1 (H.264 dừng ở 1080p).
         //    Ưu tiên VP9 vì AV1 nhiều máy chưa có bộ giải mã, tải về sẽ không phát được.
         //  - Từ 1080p trở xuống ưu tiên H.264 (avc1) vì máy nào cũng phát được.
+        //  - TIẾNG phải ưu tiên m4a (AAC). "bestaudio" trần vơ luôn Opus vì Opus nhẹ hơn ở cùng
+        //    chất lượng, nhưng Opus NẰM TRONG MP4 thì nhiều trình phát cũ, TV và phần mềm dựng
+        //    không đọc được — hỏng đúng cái mục tiêu "máy nào cũng phát được" ở trên.
+        //    Đã đo 2026-12-16: tải YouTube ra 854x480 h264 + opus. Thêm acodec:m4a là ra aac.
+        //    Trang nào không có m4a thì yt-dlp vẫn tự lùi về Opus, không gãy.
         // Ghép ra MP4 chỉ là đóng gói lại, KHÔNG mã hoá lại nên rất nhanh.
         void Video(int maxHeight, string codec)
         {
             a.AddRange([
                 "-f", $"bestvideo[height<={maxHeight}]+bestaudio/best[height<={maxHeight}]/best",
-                "-S", $"res:{maxHeight},vcodec:{codec}",
+                "-S", $"res:{maxHeight},vcodec:{codec},acodec:m4a",
                 "--merge-output-format", "mp4"
             ]);
         }
