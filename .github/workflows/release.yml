@@ -4,20 +4,59 @@
 #      DCDownload-Setup.exe      bo cai mot cu nhay dup (tien ich tro toi .../releases/latest/download/ file nay)
 #      DCDownload-portable.zip   ban giai nen la chay (kem engine)
 #  - Chay tay (Actions -> Build & Release -> Run workflow): chi build, file nam o muc Artifacts.
+#  - Moi pull request -> job "check": chay test tien ich + build ca hai project C#.
+#    Co tinh KHONG dong goi bo cai o PR: khau do phai tai ~250 MB engine va nen ~265 MB,
+#    qua nang de chay lai moi lan day commit. Bo cai van duoc dung day du luc ra tag.
 
 name: Build & Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  # ---- Gac cong PR: nhanh, khong tai engine ----
+  check:
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test tien ich
+        run: npm test
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build app
+        run: dotnet build src/SimpleVidDownload/SimpleVidDownload.csproj -c Release --nologo
+
+      # Theme.xaml nam trong .gitignore (ban sao do build-installer.ps1 tao ra), nen checkout
+      # sach KHONG co file nay. Thieu no thi build VAN XANH ma exe vua dung da chet
+      # "Cannot locate resource 'theme.xaml'" — xanh gia. Phai chep y nhu build-installer.ps1.
+      - name: Chep Theme.xaml sang trinh cai
+        shell: powershell
+        run: Copy-Item src\SimpleVidDownload\Theme.xaml src\Installer\Theme.xaml -Force
+
+      - name: Build trinh cai
+        run: dotnet build src/Installer/DCDownloadSetup.csproj -c Release --nologo
+
+  # ---- Ra tag hoac chay tay: dong goi day du ----
+  build:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
