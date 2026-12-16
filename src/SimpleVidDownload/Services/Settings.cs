@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace SimpleVidDownload.Services;
@@ -13,6 +13,11 @@ public class Settings
     public bool Upscale { get; set; }
     /// <summary>0 = 1080p, 1 = 1440p, 2 = 2160p</summary>
     public int UpscaleTarget { get; set; }
+    /// <summary>
+    /// Ngày gần nhất đã nhắc cập nhật engine (yyyy-MM-dd). Người dùng bảo "để sau" thì im một
+    /// tuần, chứ hỏi lại mỗi lần mở app là phiền.
+    /// </summary>
+    public string? LastEngineNag { get; set; }
 
     public static Settings Load()
     {

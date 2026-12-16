@@ -1,4 +1,4 @@
-namespace SimpleVidDownload.Services;
+﻿namespace SimpleVidDownload.Services;
 
 public enum Lang { Vi, En }
 
@@ -168,6 +168,10 @@ public static class Loc
                             "Paste a video link into the box (it must start with http/https)."],
         ["msgEmbedFail"] = ["Không lấy được link video thật từ trang nhúng này.\n\nCách khác: bấm 🌐 Bắt video từ trang web, mở trang gốc, bấm play rồi chọn link [MP4] hoặc [HLS].",
                             "Could not get the real video link from this embed page.\n\nAlternative: press 🌐 Capture from a web page, open the original page, hit play, then pick the [MP4] or [HLS] link."],
+        ["engineOld"]    = ["Engine yt-dlp trong máy là bản {0}, đã cũ {1} ngày.\n\nBản cũ hay làm YouTube tải hỏng, hoặc tải xong mà chỉ ra bản mờ.\n\nCập nhật ngay bây giờ? (khoảng nửa phút)",
+                            "The bundled yt-dlp is build {0}, {1} days old.\n\nOld builds often break YouTube, or quietly fall back to the blurriest format.\n\nUpdate right now? (about half a minute)"],
+        ["engineOldSt"]  = ["⚠ Engine đã cũ {0} ngày — bấm \"Cập nhật engine\" khi tải hỏng",
+                            "⚠ Engine is {0} days old — press \"Update engine\" if downloads break"],
         ["msgNoEngine"]  = ["Thiếu yt-dlp.exe trong:\n{0}\n\nChạy setup.ps1 để tải engine về.",
                             "yt-dlp.exe is missing from:\n{0}\n\nRun setup.ps1 to fetch the engines."],
 

@@ -263,7 +263,10 @@ non-Latin text, so the app passes `--encoding utf-8`. The usual suspects — `PY
 ### Troubleshooting
 
 1. **YouTube breaks out of nowhere** → press **Cập nhật engine** and retry. YouTube changes its
-   internals often; yt-dlp ships fixes every few days.
+   internals often; yt-dlp ships fixes every few days. The app also checks the engine's age on
+   startup and offers to update once the build is more than 60 days old (it asks again a week
+   later if you decline) — a stale engine is the number one cause of "it downloads, but only the
+   blurriest format".
 2. **"Sign in to confirm you're not a bot", or a private video** → tick *Dùng cookie* and choose
    the browser you are logged into.
 3. **Site not supported** → try Capture mode. Full extractor list:
@@ -541,7 +544,9 @@ thị — dòng `✅ Xong! Đã lưu: <tên file>` ở thanh trạng thái mới
 ### Khi gặp lỗi
 
 1. **Tải YouTube lỗi đột ngột** → bấm **Cập nhật engine** rồi thử lại. YouTube đổi API liên tục,
-   yt-dlp cập nhật vài ngày một lần.
+   yt-dlp cập nhật vài ngày một lần. App cũng tự ngó tuổi engine mỗi lần mở: quá 60 ngày là hỏi
+   có cập nhật luôn không (bảo "để sau" thì một tuần sau mới hỏi lại) — engine cũ chính là nguyên
+   nhân số một của cảnh "tải được mà chỉ ra bản mờ".
 2. **"Sign in to confirm you're not a bot" / video riêng tư** → tick **Dùng cookie**, chọn trình
    duyệt bạn đang đăng nhập.
 3. **Trang không hỗ trợ** → thử chế độ bắt video. Danh sách trang hỗ trợ:

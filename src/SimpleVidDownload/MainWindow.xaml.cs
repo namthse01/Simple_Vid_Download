@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -65,6 +65,7 @@ public partial class MainWindow : Window
             TryFillFromClipboard();
             TxtUrl.Focus();
             _ = InitUpscaleAsync();
+            _ = CheckEngineAgeAsync();
             GrowToFit();   // máy cỡ chữ/DPI khác có thể cần cao hơn — nới ra chứ đừng cắt chữ
         };
 
@@ -437,6 +438,43 @@ public partial class MainWindow : Window
         if (_runner is { IsRunning: true }) return;
         await RunAsync(["-U"], Loc.T("updating"));
     }
+
+    /// <summary>
+    /// Mở app là ngó tuổi engine một cái. Quá <see cref="EngineVersion.StaleDays"/> ngày thì hỏi
+    /// một câu rồi tự chạy -U nếu người dùng đồng ý — đây là thứ cứu được hầu hết ca "tự nhiên
+    /// không tải được trang nào". Không tự ý cập nhật ngầm: đó là một lần tải ~25 MB, phải hỏi.
+    /// </summary>
+    private async Task CheckEngineAgeAsync()
+    {
+        var info = await EngineVersion.ReadAsync();
+        if (info is null || !info.Stale) return;
+        if (_runner is { IsRunning: true }) return;   // đang tải dở thì để lần mở sau
+
+        // đã hỏi tuần này rồi -> chỉ nhắc nhẹ ở dòng trạng thái, không chặn đường
+        if (NaggedRecently())
+        {
+            SetStatus(string.Format(Loc.T("engineOldSt"), info.AgeDays));
+            return;
+        }
+
+        var answer = MessageBox.Show(
+            string.Format(Loc.T("engineOld"), info.Version, info.AgeDays),
+            Loc.T("appName"), MessageBoxButton.YesNo, MessageBoxImage.Warning);
+
+        _settings.LastEngineNag = DateTime.Today.ToString("yyyy-MM-dd");
+        _settings.Save();
+
+        if (answer == MessageBoxResult.Yes)
+            await RunAsync(["-U"], Loc.T("updating"));
+        else
+            SetStatus(string.Format(Loc.T("engineOldSt"), info.AgeDays));
+    }
+
+    private bool NaggedRecently() =>
+        DateTime.TryParseExact(_settings.LastEngineNag, "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var last)
+        && (DateTime.Today - last).TotalDays < 7;
 
     private async void BtnDownload_Click(object sender, RoutedEventArgs e)
     {
