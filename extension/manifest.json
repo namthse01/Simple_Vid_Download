@@ -1,0 +1,95 @@
+{
+  "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0o2uqu4IVxfJn2OgRTUTnk9BUbFssxuSVk3NRJRiWQNGW0/L9fYSZHqCCNBg3OCD2y6GGSwbtJr6mttYNkUgwQyG4jmLXCTOAvDNcumRbT9bsRzLlKX7qN5daB/Yte82YIDKm3Te15dEZ5j9BCNNaEYvyntfYVUJnl6pjiBrPBxFIXPO2c3rqP6hL7AoTS/S9lvBiIy6rBa5eDd2HjCs1v/ah/aY/SW9U9YR958EpUIsHuoLMMheUwFONWlHAfU9vLm+y4dE307BbUnQBHV2AbDdQhP6dyvEslIAA0KAbOymgc4SOaxpkaYtj7sQHsRQjVFsq3g/jH5DO4GFwvSbAwIDAQAB",
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDesc__",
+  "default_locale": "vi",
+  "version": "2.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "webRequest",
+    "webNavigation",
+    "storage",
+    "offscreen",
+    "downloads",
+    "downloads.open",
+    "declarativeNetRequest",
+    "contextMenus",
+    "notifications",
+    "tabs",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "incognito": "spanning",
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "__MSG_extName__",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "options_page": "options/options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/page-hook.js"
+      ],
+      "world": "MAIN",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/hook-relay.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/video-watch.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "download-active": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "__MSG_cmdDownload__"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

@@ -35,10 +35,22 @@ public class YtDlpRunner
     public event Action<string>? LineReceived;
     public event Action<double>? ProgressChanged;
     public event Action<string>? StageChanged;
+    /// <summary>Tiến trình kèm tốc độ (byte/s) và thời gian còn lại (giây) — null nếu yt-dlp chưa biết.</summary>
+    public event Action<double, long?, int?>? ProgressDetail;
+    /// <summary>Mã giai đoạn (không phải chữ) cho agent: hiện chỉ có "merging".</summary>
+    public event Action<string>? StageCode;
+
+    private readonly List<string> _destinations = [];
+    /// <summary>Mọi file đích yt-dlp đã báo trong lần chạy này — để dọn .part khi bị hủy.</summary>
+    public IReadOnlyList<string> Destinations { get { lock (_destinations) return _destinations.ToList(); } }
 
     public bool IsRunning => _proc is { HasExited: false };
 
     private static readonly Regex RxPercent = new(@"\[download\]\s+([0-9.]+)%", RegexOptions.Compiled);
+    // "[download]  42.5% of ~ 120.00MiB at    3.00MiB/s ETA 00:37"
+    private static readonly Regex RxSpeed = new(@"\bat\s+([0-9.]+)\s*([KMGT]?)i?B/s", RegexOptions.Compiled);
+    private static readonly Regex RxEta = new(@"\bETA\s+(\d+(?::\d+){1,2})", RegexOptions.Compiled);
+    private static readonly Regex RxDestLine = new(@"^\[[^\]]+\] Destination:\s*(.+?)\s*$", RegexOptions.Compiled);
     private static readonly Regex RxStage = new(@"^\[(Merger|ExtractAudio|VideoConvertor|FixupM3u8)\]", RegexOptions.Compiled);
     // Multiline là bắt buộc: log có nhiều dòng, không có nó thì ^ $ chỉ khớp đầu/cuối cả chuỗi
     private static readonly Regex RxDestination = new(@"^\[[^\]]+\] Destination:\s*(.+?)\s*$",
@@ -48,11 +60,27 @@ public class YtDlpRunner
     private static readonly Regex RxAlready = new(@"^\[download\]\s+(.+?)\s+has already been downloaded",
         RegexOptions.Compiled | RegexOptions.Multiline);
 
-    public async Task<YtDlpResult> RunAsync(IEnumerable<string> args)
+    /// <param name="logName">
+    /// Có thì log ghi dần vào logs\&lt;logName&gt;.out.log / .err.log (nối thêm — tác vụ tách hình/tiếng
+    /// chạy hai lần vào cùng một log). Không có thì giữ tên theo giờ như cũ.
+    /// </param>
+    public async Task<YtDlpResult> RunAsync(IEnumerable<string> args, string? logName = null)
     {
         _cancelled = false;
         _out.Clear();
         _err.Clear();
+        lock (_destinations) _destinations.Clear();
+
+        StreamWriter? live = null;
+        if (!string.IsNullOrEmpty(logName))
+        {
+            try
+            {
+                live = new StreamWriter(Path.Combine(AppPaths.LogDir, logName + ".out.log"), append: true,
+                                        new UTF8Encoding(false)) { AutoFlush = true };
+            }
+            catch { live = null; }
+        }
 
         var full = new List<string> { "--encoding", "utf-8" };
         full.AddRange(args);
@@ -78,7 +106,11 @@ public class YtDlpRunner
         _proc.OutputDataReceived += (_, e) =>
         {
             if (e.Data is null) return;
-            lock (_out) _out.AppendLine(e.Data);
+            lock (_out)
+            {
+                _out.AppendLine(e.Data);
+                try { live?.WriteLine(e.Data); } catch { }
+            }
             HandleLine(e.Data);
         };
         _proc.ErrorDataReceived += (_, e) =>
@@ -87,17 +119,33 @@ public class YtDlpRunner
             lock (_err) _err.AppendLine(e.Data);
         };
 
-        _proc.Start();
-        _proc.BeginOutputReadLine();
-        _proc.BeginErrorReadLine();
-        await _proc.WaitForExitAsync();
+        try
+        {
+            _proc.Start();
+            _proc.BeginOutputReadLine();
+            _proc.BeginErrorReadLine();
+            await _proc.WaitForExitAsync();
+        }
+        catch
+        {
+            live?.Dispose();
+            throw;
+        }
 
         var exitCode = _proc.ExitCode;
         string outText, errText;
         lock (_out) outText = _out.ToString();
         lock (_err) errText = _err.ToString();
 
-        WriteLog(outText, errText);
+        if (live is not null)
+        {
+            lock (_out) live.Dispose();
+            AppendErrLog(logName!, errText);
+        }
+        else
+        {
+            WriteLog(outText, errText);
+        }
 
         var savedPath = ExtractSavedPath(outText);
         return new YtDlpResult
@@ -123,17 +171,22 @@ public class YtDlpRunner
     {
         LineReceived?.Invoke(line);
 
+        var d = RxDestLine.Match(line);
+        if (d.Success) lock (_destinations) _destinations.Add(d.Groups[1].Value);
+
         var m = RxPercent.Match(line);
         if (m.Success && double.TryParse(m.Groups[1].Value,
                 System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var pct))
         {
             ProgressChanged?.Invoke(pct);
+            ProgressDetail?.Invoke(pct, ParseSpeed(line), ParseEta(line));
             return;
         }
 
         if (RxStage.IsMatch(line))
         {
+            StageCode?.Invoke("merging");
             StageChanged?.Invoke(Loc.T("merging"));
             return;
         }
@@ -155,6 +208,62 @@ public class YtDlpRunner
         return saved;
     }
 
+    private static long? ParseSpeed(string line)
+    {
+        var m = RxSpeed.Match(line);
+        if (!m.Success || !double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var v)) return null;
+        double mul = m.Groups[2].Value switch
+        {
+            "K" => 1024, "M" => 1024d * 1024, "G" => 1024d * 1024 * 1024, "T" => 1024d * 1024 * 1024 * 1024, _ => 1
+        };
+        return (long)(v * mul);
+    }
+
+    private static int? ParseEta(string line)
+    {
+        var m = RxEta.Match(line);
+        if (!m.Success) return null;
+        int total = 0;
+        foreach (var part in m.Groups[1].Value.Split(':'))
+            total = total * 60 + int.Parse(part);
+        return total;
+    }
+
+    private static void AppendErrLog(string logName, string errText)
+    {
+        if (errText.Length == 0) return;
+        try { File.AppendAllText(Path.Combine(AppPaths.LogDir, logName + ".err.log"), errText, new UTF8Encoding(false)); }
+        catch { }
+    }
+
+    /// <summary>Lỗi do yt-dlp không đọc được trang, chứ không phải mạng má gì.</summary>
+    public static bool LooksUnsupported(string err) =>
+        err.Contains("Unsupported URL", StringComparison.OrdinalIgnoreCase)
+        || err.Contains("Unable to extract", StringComparison.OrdinalIgnoreCase)
+        || err.Contains("No video formats", StringComparison.OrdinalIgnoreCase)
+        || err.Contains("no suitable formats", StringComparison.OrdinalIgnoreCase)
+        || err.Contains("There's no video", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly Regex RxHttpAuth = new(@"HTTP Error (401|403)\b", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Đổi stderr của yt-dlp thành mã lỗi gửi cho tiện ích (contracts: bảng Mã lỗi).
+    /// Không khớp gì thì null — nơi gọi tự dùng DOWNLOAD_FAILED.
+    /// </summary>
+    public static string? MapError(string stdErr)
+    {
+        if (string.IsNullOrEmpty(stdErr)) return null;
+        if (stdErr.Contains("DRM", StringComparison.Ordinal)) return "DRM";
+        if (stdErr.Contains("No space left", StringComparison.OrdinalIgnoreCase)
+            || stdErr.Contains("[Errno 28]", StringComparison.Ordinal)
+            || stdErr.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)
+            || stdErr.Contains("[Errno 13]", StringComparison.Ordinal)) return "DISK";
+        if (LooksUnsupported(stdErr)) return "UNSUPPORTED_URL";
+        if (RxHttpAuth.IsMatch(stdErr)) return "SESSION_EXPIRED";
+        return null;
+    }
+
     private static void WriteLog(string outText, string errText)
     {
         try
@@ -174,19 +283,29 @@ public class YtDlpRunner
     /// </summary>
     public static async Task<int> ProbeMaxHeightAsync(
         string url, bool useCookie, string browser, CapturedLink? captured,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? cookieFile = null)
+        => (await ProbeAsync(url, useCookie, browser, captured, ct, cookieFile)).MaxHeight;
+
+    /// <summary>Kết quả dò nguồn: chiều cao cao nhất, có phải phát trực tiếp không, tiêu đề.</summary>
+    public record ProbeInfo(int MaxHeight, bool Live, string Title);
+
+    public static async Task<ProbeInfo> ProbeAsync(
+        string url, bool useCookie, string browser, CapturedLink? captured,
+        CancellationToken ct = default, string? cookieFile = null)
     {
         var a = new List<string>
         {
             "--encoding", "utf-8", "--no-warnings", "--simulate", "--no-playlist",
-            "-f", "bestvideo/best", "--print", "%(height)s"
+            "-f", "bestvideo/best", "--print", "%(height)s|%(is_live)s|%(title)s"
         };
         if (useCookie) { a.Add("--cookies-from-browser"); a.Add(browser); }
+        if (!string.IsNullOrEmpty(cookieFile)) { a.Add("--cookies"); a.Add(cookieFile); }
         if (captured != null && captured.Url == url)
         {
             if (!string.IsNullOrEmpty(captured.Referer)) { a.Add("--referer"); a.Add(captured.Referer); }
             if (!string.IsNullOrEmpty(captured.UserAgent)) { a.Add("--user-agent"); a.Add(captured.UserAgent); }
-            if (!string.IsNullOrEmpty(captured.Cookie)) { a.Add("--add-header"); a.Add("Cookie: " + captured.Cookie); }
+            if (string.IsNullOrEmpty(cookieFile) && !string.IsNullOrEmpty(captured.Cookie))
+            { a.Add("--add-header"); a.Add("Cookie: " + captured.Cookie); }
         }
         a.Add(url);
 
@@ -207,18 +326,33 @@ public class YtDlpRunner
         try
         {
             using var p = Process.Start(psi);
-            if (p is null) return 0;
-            var outText = await p.StandardOutput.ReadToEndAsync(ct);
+            if (p is null) return new ProbeInfo(0, false, "");
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(90));
-            await p.WaitForExitAsync(cts.Token);
+            _ = p.StandardError.ReadToEndAsync(cts.Token);
+            string outText;
+            try
+            {
+                outText = await p.StandardOutput.ReadToEndAsync(cts.Token);
+                await p.WaitForExitAsync(cts.Token);
+            }
+            catch
+            {
+                try { p.Kill(true); } catch { }
+                return new ProbeInfo(0, false, "");
+            }
 
             foreach (var line in outText.Split('\n'))
-                if (int.TryParse(line.Trim(), out var h) && h > 0)
-                    return h;
+            {
+                var parts = line.Trim().Split('|', 3);
+                if (parts.Length < 3) continue;
+                int.TryParse(parts[0], out var h);
+                bool live = parts[1].Equals("True", StringComparison.OrdinalIgnoreCase);
+                return new ProbeInfo(Math.Max(0, h), live, parts[2]);
+            }
         }
         catch { }
-        return 0;
+        return new ProbeInfo(0, false, "");
     }
 
     /// <summary>Dựng tham số tải theo lựa chọn trên giao diện.</summary>
@@ -231,7 +365,7 @@ public class YtDlpRunner
     public static List<string> BuildDownloadArgs(
         string url, string folder, int qualityIndex, bool playlist,
         bool useCookie, string browser, CapturedLink? captured, string? titleForFile,
-        int? overrideHeight = null)
+        int? overrideHeight = null, string? cookieFile = null, bool live = false)
     {
         var a = new List<string>
         {
@@ -288,10 +422,20 @@ public class YtDlpRunner
         // nguyên — thậm chí chặt hơn: link đuôi .bat giả làm video cũng chỉ ra được .mp4.
         a.AddRange(["--replace-in-metadata", "video:ext", NotMediaExt, "mp4"]);
 
+        // Livestream: ghi dạng MPEG-TS — cắt ngang lúc nào phần đã ghi cũng phát được (research R13)
+        if (live) a.Add("--hls-use-mpegts");
+
         if (useCookie)
         {
             a.Add("--cookies-from-browser");
             a.Add(browser);
+        }
+
+        // Cookie từ tiện ích đi qua file tạm, không lên dòng lệnh (dòng lệnh tiến trình khác đọc được)
+        if (!string.IsNullOrEmpty(cookieFile))
+        {
+            a.Add("--cookies");
+            a.Add(cookieFile);
         }
 
         // link bắt từ trình duyệt: gắn đúng header của phiên đó để máy chủ không chặn
@@ -299,7 +443,9 @@ public class YtDlpRunner
         {
             if (!string.IsNullOrEmpty(captured.Referer)) { a.Add("--referer"); a.Add(captured.Referer); }
             if (!string.IsNullOrEmpty(captured.UserAgent)) { a.Add("--user-agent"); a.Add(captured.UserAgent); }
-            if (!string.IsNullOrEmpty(captured.Cookie)) { a.Add("--add-header"); a.Add("Cookie: " + captured.Cookie); }
+            // đã có file cookie thì thôi gắn header Cookie (nhánh cũ chỉ còn cho ứng dụng máy tính)
+            if (string.IsNullOrEmpty(cookieFile) && !string.IsNullOrEmpty(captured.Cookie))
+            { a.Add("--add-header"); a.Add("Cookie: " + captured.Cookie); }
         }
 
         a.Add(url);

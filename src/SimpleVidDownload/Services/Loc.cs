@@ -22,6 +22,25 @@ public static class Loc
         ["update"]       = ["Cập nhật engine", "Update engine"],
         ["updateTip"]    = ["Cập nhật yt-dlp lên bản mới nhất — bấm khi YouTube đột nhiên tải lỗi",
                             "Update yt-dlp to the latest build — press this when YouTube suddenly breaks"],
+        ["extInstall"]   = ["Cài tiện ích trình duyệt", "Install browser extension"],
+        ["extInstallTip"] = ["Kết nối DCDownload với Chrome / Edge / Cốc Cốc để tải video ngay trong trình duyệt",
+                             "Connect DCDownload to Chrome / Edge / Coc Coc to download videos right from the browser"],
+        ["extInstallSteps"] = ["Đã kết nối DCDownload với trình duyệt. Còn một bước nạp tiện ích:\n\n"
+                               + "1. Gõ chrome://extensions vào thanh địa chỉ (Edge: edge://extensions).\n"
+                               + "2. Bật Developer mode (Chế độ dành cho nhà phát triển).\n"
+                               + "3. Bấm Load unpacked (Tải tiện ích đã giải nén).\n"
+                               + "4. Chọn thư mục vừa mở — đường dẫn đã được copy sẵn:\n{0}\n\n"
+                               + "Nạp xong, khởi động lại trình duyệt một lần.",
+                               "DCDownload is now connected to your browser. One step left — load the extension:\n\n"
+                               + "1. Type chrome://extensions in the address bar (Edge: edge://extensions).\n"
+                               + "2. Turn on Developer mode.\n"
+                               + "3. Click Load unpacked.\n"
+                               + "4. Pick the folder that just opened — its path is already copied:\n{0}\n\n"
+                               + "Restart the browser once when done."],
+        ["extRegFail"]   = ["Không ghi được đăng ký cầu nối với trình duyệt (registry HKCU) — thử chạy lại DCDownload rồi bấm lại.",
+                            "Could not register the browser bridge (HKCU registry) — restart DCDownload and try again."],
+        ["extNoFolder"]  = ["Không tìm thấy thư mục extension cạnh DCDownload.exe — hãy cài lại DCDownload.",
+                            "The extension folder next to DCDownload.exe is missing — please reinstall DCDownload."],
 
         ["lblLink"]      = ["Link video", "Video link"],
         ["urlHint"]      = ["Dán link video vào đây rồi bấm Enter...", "Paste a video link here and press Enter..."],

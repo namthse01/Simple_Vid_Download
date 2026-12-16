@@ -1,0 +1,8 @@
+{
+  "extName": { "message": "DCDownload — tải video" },
+  "extDesc": { "message": "Bắt và tải video đang phát trên trang — ghép sẵn hình và tiếng, dùng phiên đăng nhập của trình duyệt." },
+  "menuVideo": { "message": "Tải video này bằng DCDownload" },
+  "menuLink": { "message": "Tải link này bằng DCDownload" },
+  "menuPage": { "message": "Tải video của trang này bằng DCDownload" },
+  "cmdDownload": { "message": "Tải video đang phát" }
+}

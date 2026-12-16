@@ -12,7 +12,7 @@
     <Product>DCDownload</Product>
     <AssemblyTitle>DCDownload — DragonCloud Download</AssemblyTitle>
     <Description>Tải video từ link — DragonCloud Download</Description>
-    <Version>2.0.0</Version>
+    <Version>2.2.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- icon DragonCloud: hien tren file .exe, thanh tac vu, Explorer -->
     <ApplicationIcon>appicon.ico</ApplicationIcon>
@@ -20,6 +20,15 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2792.45" />
+    <!-- WMI Win32_Process.Create: cach du phong de khoi chay agent ra ngoai job cua trinh duyet (R6) -->
+    <PackageReference Include="System.Management" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Main tu viet (Program.cs) de re nhanh che do host / agent / dang ky host TRUOC khi WPF
+         khoi dong. App.xaml van la Application nhung khong con tu sinh Main. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
   </ItemGroup>
 
   <ItemGroup>

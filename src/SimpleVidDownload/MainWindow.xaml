@@ -37,6 +37,8 @@
                 Padding="9,5" FontSize="11.5" Margin="0,0,3,0" Click="BtnLang_Click" Tag="vi"/>
         <Button x:Name="BtnEn" Content="EN" Style="{StaticResource BtnGhost}"
                 Padding="9,5" FontSize="11.5" Margin="0,0,8,0" Click="BtnLang_Click" Tag="en"/>
+        <Button x:Name="BtnExtension" Content="Cài tiện ích trình duyệt" Style="{StaticResource BtnGhost}"
+                Padding="11,5" FontSize="11.5" Margin="0,0,6,0" Click="BtnExtension_Click"/>
         <Button x:Name="BtnUpdate" Content="Cập nhật engine" Style="{StaticResource BtnGhost}"
                 Padding="11,5" FontSize="11.5" Click="BtnUpdate_Click"/>
       </StackPanel>

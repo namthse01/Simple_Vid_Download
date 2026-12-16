@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>DCDownload</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <header class="row">
+      <img src="../icons/icon-48.png" width="28" height="28" alt="">
+      <h1 class="grow" data-t="optTitle"></h1>
+      <a href="../jobs/jobs.html" data-t="popOpenJobs"></a>
+      <span id="saved" class="ok hidden" data-t="optSaved"></span>
+    </header>
+
+    <section class="card">
+      <div class="field">
+        <label for="language" data-t="optLanguage"></label>
+        <select id="language">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label data-t="optFolder"></label>
+        <div class="muted" data-t="optSaveFolder"></div>
+        <label class="check"><input type="checkbox" id="saveAs"> <span data-t="optSaveAs"></span></label>
+      </div>
+
+      <div class="field">
+        <label for="quality" data-t="optQuality"></label>
+        <select id="quality"></select>
+        <div class="faint hint" data-t="optQualityHint"></div>
+      </div>
+
+      <div class="field">
+        <label for="maxParallel" data-t="optParallel"></label>
+        <input type="number" id="maxParallel" min="1" max="5" step="1">
+      </div>
+
+      <div class="field checks">
+        <label class="check"><input type="checkbox" id="overlayButton"> <span data-t="optOverlay"></span></label>
+        <label class="check"><input type="checkbox" id="adFilter"> <span data-t="optAdFilter"></span></label>
+        <label class="check"><input type="checkbox" id="notifications"> <span data-t="optNotify"></span></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 data-t="optAbout"></h2>
+      <div class="faint hint pre" data-t="optAboutText"></div>
+    </section>
+  </main>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

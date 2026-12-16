@@ -110,6 +110,7 @@ public partial class MainWindow : Window
             LblStatus.Text = "Cài đặt xong!";
             LblHint.Text = "Đã tạo shortcut trong Start Menu"
                 + (ChkDesktop.IsChecked == true ? " và ngoài Desktop." : ".");
+            ShowExtensionSteps(target);
             Pb.Value = 100;
             BtnGo.Content = "Mở DCDownload";
             BtnGo.IsEnabled = true;
@@ -123,5 +124,20 @@ public partial class MainWindow : Window
             BtnCancel.IsEnabled = true;
             BtnCancel.Content = "Đóng";
         }
+    }
+
+    /// <summary>
+    /// Bước cuối: hướng dẫn nạp tiện ích trình duyệt (Chrome không cho cài tự động tiện ích ngoài
+    /// cửa hàng) — chép sẵn đường dẫn thư mục và mở Explorer tại đó.
+    /// </summary>
+    private void ShowExtensionSteps(string target)
+    {
+        var extDir = Installer.ExtensionDir(target);
+        if (!Directory.Exists(extDir)) return;
+        try { Clipboard.SetText(extDir); } catch { }
+        LblHint.Text += "\n\nTiện ích trình duyệt (Chrome / Edge / Cốc Cốc): mở trang chrome://extensions, "
+            + "bật Developer mode, bấm Load unpacked rồi chọn thư mục:\n" + extDir
+            + "\n(đường dẫn đã được copy sẵn, thư mục vừa được mở cho bạn)";
+        try { System.Diagnostics.Process.Start("explorer.exe", "\"" + extDir + "\""); } catch { }
     }
 }

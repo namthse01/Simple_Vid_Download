@@ -1,0 +1,8 @@
+{
+  "extName": { "message": "DCDownload — video downloader" },
+  "extDesc": { "message": "Catch and download the video playing on a page — audio and video merged, using your browser's signed-in session." },
+  "menuVideo": { "message": "Download this video with DCDownload" },
+  "menuLink": { "message": "Download this link with DCDownload" },
+  "menuPage": { "message": "Download this page's video with DCDownload" },
+  "cmdDownload": { "message": "Download the playing video" }
+}

@@ -16,6 +16,26 @@ public static class AppPaths
     public static string WebViewData => Path.Combine(AppRoot, "wvdata");
     public static string SettingsFile => Path.Combine(AppRoot, "settings.json");
 
+    /// <summary>
+    /// Thư mục tiện ích trình duyệt (có manifest.json): cạnh exe (bản cài / portable), hoặc ở gốc
+    /// repo khi chạy dev. Không có → null.
+    /// </summary>
+    public static string? ExtensionDir
+    {
+        get
+        {
+            var exeDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            var dir = new DirectoryInfo(exeDir);
+            for (int i = 0; i < 7 && dir is not null; i++, dir = dir.Parent)
+            {
+                var candidate = Path.Combine(dir.FullName, "extension");
+                if (File.Exists(Path.Combine(candidate, "manifest.json"))) return candidate;
+            }
+            var atRoot = Path.Combine(AppRoot, "extension");
+            return File.Exists(Path.Combine(atRoot, "manifest.json")) ? atRoot : null;
+        }
+    }
+
     static AppPaths()
     {
         var exeDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);

@@ -158,6 +158,60 @@ iframes** (many video sites embed a player from another domain), and it recognis
 **Content-Type**, so URLs with no `.mp4` or `.m3u8` extension still get caught. Ad hosts and
 individual stream segments are filtered out of the list.
 
+### Browser extension (Chrome, Edge, Cốc Cốc, Brave…)
+
+The `extension\` folder is a Manifest V3 extension that does Capture mode inside **your own
+browser**, with the session you are already logged into. It downloads **by itself**: the app is
+only needed for YouTube.
+
+**Install** (it is not on the Chrome Web Store): open `chrome://extensions` → turn on
+*Developer mode* → **Load unpacked** → pick the `extension\` folder (from the repo, or
+`%LOCALAPPDATA%\Programs\DCDownload\extension` after running the installer).
+
+**Use it:** play the video, click the DCDownload icon and pick a line from the list, then press
+**Download**. The badge shows how many videos it caught. A **Download** button also appears on
+top of videos, and you can right-click a video or a link. The default shortcut is `Alt+Shift+D`.
+Progress and history are on the *Jobs* page. Files go to `Downloads\DCDownload\`.
+
+| Source | How it is downloaded |
+|---|---|
+| MP4 / WebM file | straight through the browser's downloader; if the server checks the Referer, the extension fetches it itself |
+| HLS (`.m3u8`): AES-128, separate audio, fMP4 or MPEG-TS, livestreams | fetched segment by segment (6 at a time), decrypted, MPEG-TS converted to MP4, audio merged in |
+| DASH (`.mpd`): SegmentTemplate / Timeline, SegmentList, SegmentBase | best rendition up to the chosen quality, plus audio, merged into one MP4 |
+| Facebook / Instagram, video and audio split | both streams downloaded and merged |
+| YouTube (videos, Shorts, embeds, live) | handed to the **DCDownload app** (yt-dlp) when it is installed; YouTube blocks downloading from inside the browser |
+| DRM (Netflix, Disney+, bought/rented YouTube films), live DASH | not possible, the extension says so |
+
+It also finds videos that sites try to hide:
+- playlists served under fake extensions (`.png`, `.txt`, no extension), base64-encoded playlists
+  and `.mpd` manifests, all recognised by their content;
+- stream links inside JSON API responses;
+- playlists the page builds itself (`blob:` / `data:`);
+- `.ts` segments with a fake image header in front;
+- players inside iframes from other domains.
+
+Streams from ad hosts stay in the list marked **"ad?"**. They are never picked automatically
+while a real video exists.
+
+**YouTube needs the app.** Install it (or, when building from source, run
+`app\DCDownload.exe --register-host` once). The extension then reaches the app over native
+messaging, and the file is saved in the app's download folder.
+
+**Privacy:** the extension never reads your cookies. Requests carry the browser's own session.
+The page's Referer lives only in in-memory session rules and is never written to disk or to logs.
+
+**Something isn't caught?** Open `chrome://extensions` → DCDownload → *service worker*, and type
+`dcdDebug()` in that console while the tab is open. It lists what was taken, what was skipped
+and why, and responses that looked like media but weren't recognised.
+
+**Developing:** plain ES modules, no bundler. Reload the extension after editing. The pure logic
+(link sniffing, stream selection, HLS/DASH parsers, MP4 merge, YouTube format choice, a full engine
+run against a fake network) is covered by Node tests:
+
+```powershell
+npm test        # Node >= 22
+```
+
 ### AI upscaling — and when it is actually worth it
 
 First, the distinction that matters: if a site already offers 1080p and you ended up with 360p, you
@@ -220,6 +274,13 @@ Simple_Vid_Download\
 │     ├─ WebViewHeaders.cs       ← reads Referer / Cookie / User-Agent
 │     ├─ AppPaths.cs             ← locates bin\ and the working folders
 │     └─ Settings.cs             ← remembers folder + quality
+├─ extension\                    ← browser extension (Manifest V3, plain ES modules)
+│  ├─ background\                ← service worker: catching streams, jobs, YouTube → app bridge
+│  ├─ offscreen\engine.js        ← in-browser download engine (HLS / DASH / merge)
+│  ├─ content\                   ← overlay button, disguised-stream detection
+│  └─ popup\ jobs\ options\      ← extension pages
+├─ tests\extension\              ← Node tests for the extension (npm test)
+├─ tools\                        ← extension key/ID, icons, native-messaging test (nm-ping.ps1)
 ├─ setup.ps1                     ← downloads engines, builds, makes the shortcut
 ├─ app\                          ← build output, DCDownload.exe (not in git)
 ├─ bin\                          ← yt-dlp, ffmpeg, ffprobe, deno (not in git)
@@ -366,6 +427,60 @@ domain** (rất nhiều trang phim nhúng player từ domain khác), và nhận 
 **Content-Type** nên link không có đuôi `.mp4`/`.m3u8` vẫn tóm được. Host quảng cáo và các mảnh
 stream lẻ bị lọc khỏi danh sách.
 
+### Tiện ích trình duyệt (Chrome, Edge, Cốc Cốc, Brave…)
+
+Thư mục `extension\` là một tiện ích Manifest V3. Nó làm việc của chế độ bắt video ngay trong
+**trình duyệt của bạn**, với phiên bạn đang đăng nhập, và **tự tải**, không cần app. Chỉ có YouTube
+là phải nhờ app.
+
+**Cài** (chưa có trên Chrome Web Store): mở `chrome://extensions` → bật *Developer mode* →
+**Load unpacked** → chọn thư mục `extension\` (trong repo, hoặc
+`%LOCALAPPDATA%\Programs\DCDownload\extension` nếu đã chạy file cài đặt).
+
+**Dùng:** phát video, bấm biểu tượng DCDownload, chọn dòng trong danh sách rồi bấm **Tải xuống**.
+Số trên biểu tượng là số video bắt được. Ngoài ra có nút **Tải** nổi trên video, menu chuột phải
+trên video hoặc link, và phím tắt mặc định `Alt+Shift+D`. Tiến trình và lịch sử xem ở trang
+*Tác vụ*. File lưu vào `Downloads\DCDownload\`.
+
+| Nguồn | Cách tải |
+|---|---|
+| File MP4 / WebM | trình duyệt tải thẳng; máy chủ đòi Referer thì tiện ích tự tải |
+| HLS (`.m3u8`): AES-128, tiếng tách riêng, fMP4 hoặc MPEG-TS, livestream | tải từng mảnh (6 mảnh cùng lúc), giải mã, chuyển MPEG-TS sang MP4, ghép tiếng |
+| DASH (`.mpd`): SegmentTemplate / Timeline, SegmentList, SegmentBase | bản hình tốt nhất trong mức chất lượng đã chọn + tiếng, ghép thành một MP4 |
+| Facebook / Instagram tách hình – tiếng | tải cả hai rồi ghép |
+| YouTube (video, Shorts, video nhúng, live) | giao cho **app DCDownload** (yt-dlp) nếu đã cài, vì YouTube chặn tải ngay trong trình duyệt |
+| DRM (Netflix, Disney+, phim YouTube mua / thuê), DASH trực tiếp | không tải được, tiện ích báo rõ |
+
+Tiện ích còn bắt được video mà trang cố giấu:
+- playlist mang đuôi giả (`.png`, `.txt`, không đuôi), playlist mã hoá base64 và manifest `.mpd`,
+  nhận ra bằng nội dung;
+- link video nằm trong JSON của API;
+- playlist do trang tự dựng (`blob:` / `data:`);
+- mảnh `.ts` gắn phần đầu ảnh giả;
+- player nằm trong iframe của tên miền khác.
+
+Luồng từ host quảng cáo vẫn hiện, kèm chữ **"quảng cáo?"**, và không bao giờ tự được chọn khi
+còn video thật.
+
+**YouTube cần app.** Cài app (hoặc, nếu tự build từ mã nguồn, chạy
+`app\DCDownload.exe --register-host` một lần). Khi đó tiện ích gọi app qua native messaging, và
+file lưu vào thư mục tải của app.
+
+**Riêng tư:** tiện ích không đọc cookie; request tự mang phiên của trình duyệt. Referer của trang
+chỉ nằm trong quy tắc phiên (RAM), không ghi xuống đĩa hay log.
+
+**Không bắt được video?** Mở `chrome://extensions` → DCDownload → *service worker*, rồi gõ
+`dcdDebug()` trong console đó khi tab còn mở. Nó liệt kê link nào đã lấy, link nào bị bỏ và vì
+sao, và phản hồi nào trông giống video mà chưa nhận ra.
+
+**Sửa code:** ES module thuần, không bundler; sửa xong thì reload tiện ích. Phần logic thuần (nhận
+link, chọn luồng, đọc HLS / DASH, ghép MP4, chọn định dạng YouTube, chạy thử bộ máy tải với mạng
+giả) có test Node:
+
+```powershell
+npm test        # Node >= 22
+```
+
 ### Nâng cấp bằng AI — và khi nào thật sự đáng dùng
 
 Trước hết phải phân biệt: nếu trang web vốn có sẵn 1080p mà bạn lỡ tải 360p thì **không cần nâng cấp
@@ -425,6 +540,13 @@ Simple_Vid_Download\
 │     ├─ WebViewHeaders.cs       ← đọc Referer / Cookie / User-Agent
 │     ├─ AppPaths.cs             ← tìm bin\ và các thư mục làm việc
 │     └─ Settings.cs             ← nhớ thư mục lưu + chất lượng
+├─ extension\                    ← tiện ích trình duyệt (Manifest V3, ES module thuần)
+│  ├─ background\                ← service worker: bắt luồng, tác vụ, cầu nối YouTube → app
+│  ├─ offscreen\engine.js        ← bộ máy tải trong trình duyệt (HLS / DASH / ghép)
+│  ├─ content\                   ← nút tải nổi, nhận luồng bị ngụy trang
+│  └─ popup\ jobs\ options\      ← các trang của tiện ích
+├─ tests\extension\              ← test Node cho tiện ích (npm test)
+├─ tools\                        ← khoá / ID tiện ích, icon, thử native messaging (nm-ping.ps1)
 ├─ setup.ps1                     ← tải engine, build, tạo shortcut
 ├─ app\                          ← bản build, DCDownload.exe (không đưa lên git)
 ├─ bin\                          ← yt-dlp, ffmpeg, ffprobe, deno (không đưa lên git)

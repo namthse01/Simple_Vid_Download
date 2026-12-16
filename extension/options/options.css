@@ -1,0 +1,10 @@
+main { max-width: 640px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 12px; }
+header h1 { margin: 0; }
+.field { display: flex; flex-direction: column; gap: 5px; padding: 8px 0; border-bottom: 1px solid var(--field); }
+.field:last-child { border-bottom: none; }
+.field > label:first-child { font-weight: 600; }
+.field select, .field input[type=number] { max-width: 320px; }
+.checks { gap: 8px; }
+.hint { font-size: 12px; }
+.pre { white-space: pre-line; }
+#saved { font-size: 12px; }

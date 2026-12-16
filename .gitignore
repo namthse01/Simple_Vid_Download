@@ -20,3 +20,7 @@ settings.json
 dist/
 src/Installer/payload/
 src/Installer/Theme.xaml
+
+# Hàng đợi / danh sách file đã tải của agent (ứng dụng đồng hành) — dữ liệu riêng của máy
+jobs.json
+outputs.json

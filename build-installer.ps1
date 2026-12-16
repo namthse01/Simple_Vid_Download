@@ -15,6 +15,7 @@ $dist    = Join-Path $root 'dist'
 
 function Say([string]$m) { Write-Host $m -ForegroundColor Cyan }
 function Ok ([string]$m) { Write-Host ('  OK  ' + $m) -ForegroundColor Green }
+function Warn([string]$m) { Write-Host ('  !!  ' + $m) -ForegroundColor Yellow }
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw 'Chua co .NET SDK. Cai bang: winget install Microsoft.DotNet.SDK.10'
@@ -37,6 +38,17 @@ Ok ('DCDownload.exe  ' + [math]::Round((Get-Item $appExe).Length / 1MB, 1) + ' M
 New-Item -ItemType Directory -Path $payload -Force | Out-Null
 Copy-Item $appExe (Join-Path $payload 'DCDownload.exe') -Force
 Remove-Item $appOut -Recurse -Force -ErrorAction SilentlyContinue
+
+# ---- 2b. Nen tien ich trinh duyet vao payload ----
+# Giu nguyen truong "key" trong manifest.json: mat no la doi extension ID,
+# cau noi native messaging se tu choi ket noi.
+$extDir = Join-Path $root 'extension'
+$manifest = Get-Content (Join-Path $extDir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $manifest.key) { throw 'manifest.json thieu truong "key" (chay: node tools/gen-extension-key.mjs)' }
+$extZip = Join-Path $payload 'extension.zip'
+Remove-Item $extZip -Force -ErrorAction SilentlyContinue
+Compress-Archive -Path (Join-Path $extDir '*') -DestinationPath $extZip -CompressionLevel Optimal
+Ok ('extension.zip  ' + [math]::Round((Get-Item $extZip).Length / 1KB) + ' KB')
 
 # ---- 3. Chep bo style sang trinh cai ----
 # Phai chep THAT vao thu muc project: lien ket file XAML tu project khac
@@ -68,8 +80,17 @@ if (Test-Path (Join-Path $binDir 'yt-dlp.exe')) {
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
     Copy-Item (Join-Path $payload 'DCDownload.exe') $stage -Force
     Copy-Item $binDir (Join-Path $stage 'bin') -Recurse -Force
-    'Giai nen roi chay DCDownload.exe la xong, khong can cai gi.' |
-        Set-Content (Join-Path $stage 'DOC-TRUOC-KHI-CHAY.txt') -Encoding UTF8
+    Copy-Item $extDir (Join-Path $stage 'extension') -Recurse -Force
+    @(
+        'Giai nen roi chay DCDownload.exe la xong, khong can cai gi.',
+        '',
+        'TIEN ICH TRINH DUYET (Chrome / Edge / Coc Coc):',
+        '  1. Mo DCDownload.exe, bam nut "Cai tien ich trinh duyet" (dang ky cau noi voi trinh duyet).',
+        '  2. Trong trinh duyet go chrome://extensions (Edge: edge://extensions).',
+        '  3. Bat "Developer mode", bam "Load unpacked".',
+        '  4. Chon thu muc "extension" nam canh file DCDownload.exe nay.',
+        '  Luu y: dung di chuyen thu muc sau khi da nap tien ich (neu di chuyen thi lam lai buoc 1 va 4).'
+    ) | Set-Content (Join-Path $stage 'DOC-TRUOC-KHI-CHAY.txt') -Encoding UTF8
     $zip = Join-Path $dist 'DCDownload-portable.zip'
     Remove-Item $zip -Force -ErrorAction SilentlyContinue
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
