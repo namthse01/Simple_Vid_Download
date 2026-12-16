@@ -45,7 +45,7 @@ traffic and grabs the stream URL out of pages yt-dlp doesn't know how to parse.
 
 Grab **`DCDownload-Setup.exe`** and double-click it. That is all: it starts installing on its own,
 puts the app in place, pulls the engines down with a progress bar, registers the app for the
-browser extension, and adds Start Menu and Desktop shortcuts. A **Cancel** button stops it midway.
+browser extension, adds Start Menu and Desktop shortcuts, and opens the browser page where the extension is loaded. A **Cancel** button stops it midway.
 Run it again later to update in place. To pick the folder or skip AI upscaling, start it with
 `DCDownload-Setup.exe /custom`. The app then shows
 up in Windows' *Installed apps* list like any other program, so you can remove it from there.
@@ -64,13 +64,12 @@ powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
 It publishes the app self-contained, embeds it into the setup program, and writes
-`dist\DCDownload-Setup.exe`, `dist\DCDownload-portable.zip` and `dist\extension-store.zip` (the
-extension without its dev `key`, ready to upload to the Chrome Web Store / Edge Add-ons).
+`dist\DCDownload-Setup.exe` and `dist\DCDownload-portable.zip`.
 
 **Releases are built by GitHub Actions.** Push a tag such as `v2.2.0`
 (`git tag v2.2.0; git push origin v2.2.0`) and `.github/workflows/release.yml` runs the extension
 tests, downloads the engines (`tools/get-engines.ps1`), runs `build-installer.ps1` and attaches the
-three files to a GitHub Release. It can also be started by hand from the *Actions* tab.
+two files to a GitHub Release. It can also be started by hand from the *Actions* tab.
 
 ### Build and install (once, after cloning)
 
@@ -173,11 +172,12 @@ The `extension\` folder is a Manifest V3 extension that does Capture mode inside
 browser**, with the session you are already logged into. It downloads **by itself**: the app is
 only needed for YouTube.
 
-**Install:** once the extension is on the Chrome Web Store / Edge Add-ons and its ID is filled in
-`Services/Companion/StoreListing.cs`, the installer registers it with the browser, which then offers
-to turn it on by itself, and the installer opens its store page. Until then: open
-`chrome://extensions` → turn on *Developer mode* → **Load unpacked** → pick the `extension\` folder
-(from the repo, or `%LOCALAPPDATA%\Programs\DCDownload\extension` after running the installer).
+**Install** (it is not on the Chrome Web Store, on purpose): the installer already connects the app
+to the browser, opens the browser's `chrome://extensions` page and copies the extension folder's
+path. Two clicks are left: turn on *Developer mode*, then **Load unpacked** → `Ctrl+V` →
+*Select Folder*. The app's **Install browser extension** button does the same later, and a
+reinstall does not reopen the page once the extension is loaded. The extension is optional:
+pasting a link into the app downloads YouTube and the other sites too.
 
 **Use it:** play the video, click the DCDownload icon and pick a line from the list, then press
 **Download**. The badge shows how many videos it caught. A **Download** button also appears on
@@ -334,8 +334,8 @@ và chộp link stream ngay cả với những trang yt-dlp không đọc đư�
 ### Chỉ muốn dùng thôi? Chạy file cài đặt
 
 Lấy file **`DCDownload-Setup.exe`** rồi nháy đúp. Vậy là xong: nó tự bắt đầu cài, đặt app vào chỗ,
-tải engine kèm thanh tiến độ, đăng ký app cho tiện ích trình duyệt, tạo shortcut ở Start Menu và
-Desktop. Nút **Huỷ** dừng giữa chừng được. Chạy lại lần nữa để cập nhật đè lên bản cũ. Muốn chọn thư
+tải engine kèm thanh tiến độ, nối app với trình duyệt, tạo shortcut ở Start Menu và Desktop, rồi
+mở sẵn trang nạp tiện ích của trình duyệt. Nút **Huỷ** dừng giữa chừng được. Chạy lại lần nữa để cập nhật đè lên bản cũ. Muốn chọn thư
 mục hay bỏ công cụ AI thì chạy `DCDownload-Setup.exe /custom`. Sau đó app hiện trong danh sách *Ứng dụng đã
 cài* của Windows như mọi phần mềm khác, muốn gỡ thì gỡ ngay ở đó.
 
@@ -352,13 +352,12 @@ Muốn tự đóng gói file cài:
 powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
-Script build app kèm sẵn runtime, nhúng vào trình cài, rồi xuất ra `dist\DCDownload-Setup.exe`,
-`dist\DCDownload-portable.zip` và `dist\extension-store.zip` (tiện ích đã bỏ `key` dùng khi dev,
-để nộp lên Chrome Web Store / Edge Add-ons).
+Script build app kèm sẵn runtime, nhúng vào trình cài, rồi xuất ra `dist\DCDownload-Setup.exe` và
+`dist\DCDownload-portable.zip`.
 
 **Bản phát hành do GitHub Actions build.** Đẩy một tag như `v2.2.0`
 (`git tag v2.2.0; git push origin v2.2.0`) là `.github/workflows/release.yml` chạy test tiện ích, tải
-engine (`tools/get-engines.ps1`), chạy `build-installer.ps1` rồi gắn ba file vào một GitHub Release.
+engine (`tools/get-engines.ps1`), chạy `build-installer.ps1` rồi gắn hai file vào một GitHub Release.
 Cũng có thể chạy tay ở tab *Actions*.
 
 ### Cài đặt cho người sửa code (sau khi clone)
@@ -455,11 +454,11 @@ Thư mục `extension\` là một tiện ích Manifest V3. Nó làm việc của
 **trình duyệt của bạn**, với phiên bạn đang đăng nhập, và **tự tải**, không cần app. Chỉ có YouTube
 là phải nhờ app.
 
-**Cài:** khi tiện ích đã lên Chrome Web Store / Edge Add-ons và ID đã điền vào
-`Services/Companion/StoreListing.cs`, file cài đặt sẽ đăng ký tiện ích với trình duyệt (trình duyệt tự
-hỏi bật) và mở trang cửa hàng của nó. Trong lúc chưa có: mở `chrome://extensions` → bật
-*Developer mode* → **Load unpacked** → chọn thư mục `extension\` (trong repo, hoặc
-`%LOCALAPPDATA%\Programs\DCDownload\extension` nếu đã chạy file cài đặt).
+**Cài** (cố ý không đưa lên Chrome Web Store): file cài đặt đã nối app với trình duyệt, tự mở trang
+`chrome://extensions` và copy sẵn đường dẫn thư mục tiện ích. Chỉ còn 2 cú bấm: bật
+*Developer mode*, rồi **Load unpacked** → `Ctrl+V` → *Select Folder*. Nút **Cài tiện ích trình
+duyệt** trong app làm lại y như vậy bất cứ lúc nào; cài lại khi tiện ích đã có thì không mở trang nữa.
+Tiện ích là tuỳ chọn: dán link vào app vẫn tải được YouTube và các trang khác.
 
 **Dùng:** phát video, bấm biểu tượng DCDownload, chọn dòng trong danh sách rồi bấm **Tải xuống**.
 Số trên biểu tượng là số video bắt được. Ngoài ra có nút **Tải** nổi trên video, menu chuột phải

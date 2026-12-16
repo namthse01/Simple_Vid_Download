@@ -45,10 +45,7 @@ public static class HostRegistration
                 description = "DCDownload companion",
                 path = ExePath,
                 type = "stdio",
-                // bản Load unpacked (ID cố định) + bản trên Chrome Web Store / Edge Add-ons nếu đã có
-                allowed_origins = new[] { Protocol.ExtensionId, StoreListing.ChromeWebStoreId, StoreListing.EdgeAddonsId }
-                    .Where(StoreListing.IsValidId).Distinct()
-                    .Select(id => $"chrome-extension://{id}/").ToArray(),
+                allowed_origins = new[] { $"chrome-extension://{Protocol.ExtensionId}/" },
             }, new JsonSerializerOptions { WriteIndented = true });
 
             string manifest = ManifestPathNextToExe;
@@ -65,11 +62,6 @@ public static class HostRegistration
                 using var k = Registry.CurrentUser.CreateSubKey(KeyPath(b));
                 k?.SetValue("", manifest);
             }
-
-            // tiện ích đã lên Store: lần mở Chrome / Edge tới, trình duyệt tự đề nghị bật tiện ích.
-            // Không gỡ các khoá này khi --unregister-host: tiện ích vẫn chạy được không cần app,
-            // gỡ khoá sẽ khiến trình duyệt gỡ luôn tiện ích của người dùng.
-            StoreListing.WriteExternalInstallKeys();
             return true;
         }
         catch

@@ -410,7 +410,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Cài tiện ích trình duyệt: đăng ký cầu nối native messaging (HKCU) cho các trình duyệt nhân
-    /// Chromium, mở Explorer tại thư mục extension, chép sẵn đường dẫn và hiện các bước nạp tiện ích.
+    /// Chromium, mở sẵn trang chrome://extensions, chép sẵn đường dẫn thư mục extension và hiện 2 bước còn lại.
     /// </summary>
     private void BtnExtension_Click(object sender, RoutedEventArgs e)
     {
@@ -426,9 +426,9 @@ public partial class MainWindow : Window
             return;
         }
         try { Clipboard.SetText(extDir); } catch { /* clipboard đang bị app khác giữ */ }
-        try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + extDir + "\"") { UseShellExecute = false }); }
-        catch { }
-        MessageBox.Show(string.Format(Loc.T("extInstallSteps"), extDir), Loc.T("appName"),
+        var browser = Services.Companion.BrowserLauncher.OpenExtensionsPage();
+        var opened = browser is null ? Loc.T("extOpenSelf") : string.Format(Loc.T("extOpened"), browser);
+        MessageBox.Show(string.Format(Loc.T("extInstallSteps"), extDir, opened), Loc.T("appName"),
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

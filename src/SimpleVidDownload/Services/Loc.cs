@@ -25,17 +25,20 @@ public static class Loc
         ["extInstall"]   = ["Cài tiện ích trình duyệt", "Install browser extension"],
         ["extInstallTip"] = ["Kết nối DCDownload với Chrome / Edge / Cốc Cốc để tải video ngay trong trình duyệt",
                              "Connect DCDownload to Chrome / Edge / Coc Coc to download videos right from the browser"],
-        ["extInstallSteps"] = ["Đã kết nối DCDownload với trình duyệt. Còn một bước nạp tiện ích:\n\n"
-                               + "1. Gõ chrome://extensions vào thanh địa chỉ (Edge: edge://extensions).\n"
-                               + "2. Bật Developer mode (Chế độ dành cho nhà phát triển).\n"
-                               + "3. Bấm Load unpacked (Tải tiện ích đã giải nén).\n"
-                               + "4. Chọn thư mục vừa mở — đường dẫn đã được copy sẵn:\n{0}\n\n"
+        ["extOpened"]    = ["Đã mở trang tiện ích của {0}.", "The extensions page of {0} is open."],
+        ["extOpenSelf"]  = ["Gõ chrome://extensions vào thanh địa chỉ (Edge: edge://extensions).",
+                            "Type chrome://extensions in the address bar (Edge: edge://extensions)."],
+        ["extInstallSteps"] = ["Đã kết nối DCDownload với trình duyệt. Còn 2 cú bấm để nạp tiện ích:\n\n"
+                               + "{1}\n"
+                               + "1. Bật Developer mode (Chế độ dành cho nhà phát triển).\n"
+                               + "2. Bấm Load unpacked (Tải tiện ích đã giải nén) → Ctrl+V → Select Folder.\n"
+                               + "(Đường dẫn đã copy sẵn: {0})\n\n"
                                + "Nạp xong, khởi động lại trình duyệt một lần.",
-                               "DCDownload is now connected to your browser. One step left — load the extension:\n\n"
-                               + "1. Type chrome://extensions in the address bar (Edge: edge://extensions).\n"
-                               + "2. Turn on Developer mode.\n"
-                               + "3. Click Load unpacked.\n"
-                               + "4. Pick the folder that just opened — its path is already copied:\n{0}\n\n"
+                               "DCDownload is now connected to your browser. Two clicks left to load the extension:\n\n"
+                               + "{1}\n"
+                               + "1. Turn on Developer mode.\n"
+                               + "2. Click Load unpacked → Ctrl+V → Select Folder.\n"
+                               + "(The path is already copied: {0})\n\n"
                                + "Restart the browser once when done."],
         ["extRegFail"]   = ["Không ghi được đăng ký cầu nối với trình duyệt (registry HKCU) — thử chạy lại DCDownload rồi bấm lại.",
                             "Could not register the browser bridge (HKCU registry) — restart DCDownload and try again."],

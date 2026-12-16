@@ -156,30 +156,36 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>ID cố định của tiện ích (trường "key" trong manifest) — trùng Protocol.ExtensionId của app.</summary>
+    private const string ExtensionId = "pgjaikajpfomgjechjjdfgmoooimeplb";
+
     /// <summary>
-    /// Bước cuối — tiện ích trình duyệt:
-    ///  - đã có trên Store: mở trang Store của trình duyệt mặc định (một cú bấm "Thêm vào Chrome");
-    ///    app cũng đã ghi khoá để Chrome / Edge tự đề nghị bật tiện ích lần mở tới;
-    ///  - chưa có: hướng dẫn Load unpacked (Chrome không cho tự cài tiện ích ngoài Store) — chép sẵn
-    ///    đường dẫn thư mục và mở Explorer tại đó.
+    /// Bước cuối — tiện ích trình duyệt. Chrome không cho chương trình ngoài tự cài tiện ích không nằm
+    /// trên Web Store, nên còn đúng 2 cú bấm của người dùng; bộ cài làm sẵn mọi thứ còn lại: mở trang
+    /// chrome://extensions của trình duyệt, chép sẵn đường dẫn thư mục tiện ích. Cầu nối cho YouTube
+    /// (--register-host) đã được đăng ký trong lúc cài. Tiện ích đã nạp từ trước (cài lại / cập nhật)
+    /// thì không mở gì: trình duyệt tự đọc bản mới từ thư mục ở lần mở tới.
     /// </summary>
     private void ShowExtensionSteps(string target)
     {
-        var store = StoreListing.StorePageForDefaultBrowser();
-        if (store is not null)
+        var extDir = Installer.ExtensionDir(target);
+        if (!Directory.Exists(extDir)) return;
+
+        if (BrowserLauncher.IsExtensionLoaded(ExtensionId))
         {
-            LblHint.Text += "\n\nĐã mở trang tiện ích DCDownload — bấm \"Thêm vào Chrome\" (Edge: \"Tải\") là xong."
-                + " Nếu đã có tiện ích thì bỏ qua.";
-            try { Process.Start(new ProcessStartInfo(store) { UseShellExecute = true }); } catch { }
+            LblHint.Text += "\n\nTiện ích trình duyệt đã có sẵn và vừa được cập nhật — khởi động lại trình duyệt để dùng bản mới.";
             return;
         }
 
-        var extDir = Installer.ExtensionDir(target);
-        if (!Directory.Exists(extDir)) return;
         try { Clipboard.SetText(extDir); } catch { }
-        LblHint.Text += "\n\nTiện ích trình duyệt (Chrome / Edge / Cốc Cốc): mở trang chrome://extensions, "
-            + "bật Developer mode, bấm Load unpacked rồi chọn thư mục:\n" + extDir
-            + "\n(đường dẫn đã được copy sẵn, thư mục vừa được mở cho bạn)";
-        try { System.Diagnostics.Process.Start("explorer.exe", "\"" + extDir + "\""); } catch { }
+        var browser = BrowserLauncher.OpenExtensionsPage();
+        LblHint.Text += "\n\nBước cuối — bật tiện ích để bấm tải ngay trên trang web (kể cả YouTube):\n"
+            + (browser is null
+                ? "0. Mở Chrome / Edge / Cốc Cốc, gõ chrome://extensions vào thanh địa chỉ.\n"
+                : "Đã mở trang tiện ích của " + browser + ".\n")
+            + "1. Bật \"Developer mode\" (Chế độ dành cho nhà phát triển).\n"
+            + "2. Bấm \"Load unpacked\" (Tải tiện ích đã giải nén) → bấm Ctrl+V → Select Folder.\n"
+            + "(Đường dẫn đã copy sẵn: " + extDir + ")\n"
+            + "Không muốn dùng tiện ích? Bỏ qua — dán link vào DCDownload vẫn tải được YouTube và các trang khác.";
     }
 }

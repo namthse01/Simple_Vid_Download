@@ -3,7 +3,6 @@
 #  - Day tag dang v* (vd: git tag v2.2.0 && git push origin v2.2.0) -> test, build, tao Release kem:
 #      DCDownload-Setup.exe      bo cai mot cu nhay dup (tien ich tro toi .../releases/latest/download/ file nay)
 #      DCDownload-portable.zip   ban giai nen la chay (kem engine)
-#      extension-store.zip       goi nop len Chrome Web Store / Edge Add-ons
 #  - Chay tay (Actions -> Build & Release -> Run workflow): chi build, file nam o muc Artifacts.
 
 name: Build & Release
@@ -46,7 +45,7 @@ jobs:
           name: dcdownload
           path: |
             dist/DCDownload-Setup.exe
-            dist/extension-store.zip
+            dist/DCDownload-portable.zip
           if-no-files-found: error
 
       - name: Tao Release
@@ -56,6 +55,5 @@ jobs:
           files: |
             dist/DCDownload-Setup.exe
             dist/DCDownload-portable.zip
-            dist/extension-store.zip
           generate_release_notes: true
           fail_on_unmatched_files: true
