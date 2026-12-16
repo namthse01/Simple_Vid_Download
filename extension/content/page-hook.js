@@ -53,16 +53,17 @@
     return k === "JSON" ? null : k;
   }
 
-  /** Link media (.m3u8 / .mpd / .mp4...) trong văn bản JSON — kể cả dạng "https:\/\/..." đã escape. */
-  const RX_MEDIA = /https?:(?:\\?\/){2}[^"'\s<>\\]*(?:\\\/[^"'\s<>\\]*)*?\.(m3u8|mpd|mp4|m4v|webm|mov)(?:\?[^"'\s<>]*)?(?=["'\s<>]|$)/gi;
-  function scanJson(text) {
+  /** Link media (.m3u8 / .mpd / .mp4...) trong văn bản JSON / script — kể cả dạng "https:\/\/..." đã escape. */
+  const RX_MEDIA = /https?:(?:\\?\/){2}[^"'`\s<>\\]*(?:\\\/[^"'`\s<>\\]*)*?\.(m3u8|mpd|mp4|m4v|webm|mov)(?:\?[^"'`\s<>]*)?(?=["'`\s<>]|$)/gi;
+  function scanJson(text, manifestsOnly = false, via = "json") {
     if (typeof text !== "string" || text.length > MAX_JSON) return;
     let n = 0;
     for (const m of text.matchAll(RX_MEDIA)) {
       if (++n > 50) break;
-      const url = m[0].replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
       const ext = m[1].toLowerCase();
-      report(url, ext === "m3u8" ? "HLS" : ext === "mpd" ? "DASH" : "MP4", undefined, "json");
+      if (manifestsOnly && ext !== "m3u8" && ext !== "mpd") continue;
+      const url = m[0].replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
+      report(url, ext === "m3u8" ? "HLS" : ext === "mpd" ? "DASH" : "MP4", undefined, via);
     }
   }
 
@@ -158,5 +159,98 @@
       } catch { }
       return out;
     };
+  }
+
+  // ---------- quét DOM: thấy link TRƯỚC khi bấm play ----------
+  // Nhiều player chỉ tải playlist khi bấm play, nên webRequest / XHR chưa thấy gì. Nhưng link thường
+  // đã nằm sẵn trong trang: <video src>, <source src>, og:video, cấu hình player trong <script>.
+  //  - <video>/<source>/og:video: link có đuôi media — trừ video nền / xem trước (muted + loop),
+  //    hay gặp ở trang danh sách;
+  //  - <script> nội tuyến: chỉ lấy .m3u8 / .mpd (link .mp4 trong script hay là quảng cáo / xem trước).
+  // Báo với via "dom": chưa chắc đang phát → không giành lựa chọn của luồng đang phát thật.
+  const MAX_DOM = 30;
+  let domCount = 0;
+
+  function kindByPath(url) {
+    let path = "";
+    try { path = new URL(url, location.href).pathname.toLowerCase(); } catch { return null; }
+    if (path.endsWith(".m3u8")) return "HLS";
+    if (path.endsWith(".mpd")) return "DASH";
+    // không đuôi media (.php, /stream?id=...) thì không đoán loại — webRequest nhận theo Content-Type
+    return /\.(mp4|m4v|webm|mov)$/.test(path) ? "MP4" : null;
+  }
+
+  function reportDom(url, manifestsOnly) {
+    if (!url || domCount >= MAX_DOM || /^(blob|data|javascript|mediasource):/i.test(url)) return;
+    const kind = kindByPath(url);
+    if (!kind || (manifestsOnly && kind === "MP4")) return;
+    domCount++;
+    report(url, kind, undefined, "dom");
+  }
+
+  function scanMedia(el) {
+    // <source> theo <video> cha: video nền / xem trước thì bỏ cả hai
+    const v = el.tagName === "SOURCE" ? el.parentElement : el;
+    const preview = v && v.tagName === "VIDEO" && v.hasAttribute("loop") && (v.muted || v.hasAttribute("muted"));
+    for (const a of ["src", "data-src"]) {
+      const u = el.getAttribute(a);
+      if (u) reportDom(u.trim(), preview);
+    }
+  }
+
+  function scanScript(el) {
+    if (el.src || domCount >= MAX_DOM) return;
+    const t = el.type || "";
+    if (t && !/javascript|json|module/i.test(t)) return;   // template / text/html...
+    const text = el.textContent || "";
+    if (text.length > MAX_JSON || !/\.(m3u8|mpd)/i.test(text)) return;
+    scanJson(text, true, "dom");
+  }
+
+  function scanTree(root) {
+    if (!root || !root.getElementsByTagName) return;
+    for (const el of root.getElementsByTagName("video")) scanMedia(el);
+    for (const el of root.getElementsByTagName("source")) scanMedia(el);
+    for (const el of root.getElementsByTagName("script")) scanScript(el);
+  }
+
+  function scanNode(n) {
+    if (domCount >= MAX_DOM) return;
+    if (n.nodeType === 3) {   // chữ vừa thêm vào <script>
+      if (n.parentNode && n.parentNode.tagName === "SCRIPT") scanScript(n.parentNode);
+      return;
+    }
+    if (n.nodeType !== 1) return;
+    const tag = n.tagName;
+    if (tag === "VIDEO" || tag === "SOURCE") scanMedia(n);
+    else if (tag === "SCRIPT") scanScript(n);
+    else if (n.firstElementChild) scanTree(n);
+  }
+
+  function startDomScan() {
+    const doc = window.document;
+    scanTree(doc);
+    for (const m of doc.querySelectorAll('meta[property^="og:video"], meta[name^="twitter:player:stream"]')) {
+      const c = m.getAttribute("content");
+      if (c && /^https?:/i.test(c)) reportDom(c, false);
+    }
+    if (typeof MutationObserver !== "function" || !doc.documentElement) return;
+    const mo = new MutationObserver((list) => {
+      if (domCount >= MAX_DOM) { mo.disconnect(); return; }
+      for (const r of list) {
+        if (r.type === "attributes") {
+          if (r.target.tagName === "VIDEO" || r.target.tagName === "SOURCE") scanMedia(r.target);
+        } else {
+          for (const n of r.addedNodes) scanNode(n);
+        }
+      }
+    });
+    mo.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "data-src"] });
+  }
+
+  const doc = window.document;
+  if (doc && typeof doc.getElementsByTagName === "function") {
+    if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", startDomScan, { once: true });
+    else startDomScan();
   }
 })();

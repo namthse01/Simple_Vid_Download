@@ -5,7 +5,7 @@
 //  3. Trả lời "video vừa nhấp chuột phải là video nào" cho menu chuột phải.
 //
 // Trang không có <video> thì KHÔNG chạy vòng lặp nào: chỉ một MutationObserver hỏi độ dài của
-// HTMLCollection sống (O(1)) mỗi khi DOM đổi.
+// HTMLCollection sống (O(1)) mỗi khi DOM đổi. Sự kiện media (play, loadedmetadata...) thì báo ngay.
 //
 // Content script không dùng được ES module, nên chữ hiển thị do service worker gửi kèm overlay.config.
 
@@ -107,6 +107,23 @@
     if (document.visibilityState === "visible") { lastReport = ""; start(); }
     else stop();
   });
+
+  // Video vừa phát / đổi nguồn / biết độ dài: báo ngay, khỏi chờ vòng 1 s — luồng đúng được chọn
+  // ngay lúc bấm play. Sự kiện media không nổi bọt nên nghe ở pha capture; gộp các sự kiện dồn
+  // dập (play → loadedmetadata → playing...) trong 50 ms.
+  let soon = 0;
+  function tickSoon() {
+    if (soon || !alive) return;
+    soon = setTimeout(() => {
+      soon = 0;
+      if (!alive) return;
+      if (timer) tick();
+      else start();
+    }, 50);
+  }
+  for (const ev of ["play", "playing", "pause", "loadedmetadata", "durationchange", "emptied"]) {
+    document.addEventListener(ev, tickSoon, true);
+  }
 
   if (videos.length) start();
 

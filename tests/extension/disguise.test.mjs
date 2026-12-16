@@ -159,6 +159,59 @@ test("page-hook: playlist dựng bằng URL.createObjectURL → gửi kèm nội
   assert.deepEqual({ ...posted[0] }, { __dcd: "stream", url, kind: "HLS", via: "content", text: PLAYLIST, base: "https://site.example.com/watch/1" });
 });
 
+test("page-hook: link có sẵn trong trang (<video>, <source>, og:video, script) báo ngay, chưa cần play", async () => {
+  const el = (tagName, attrs = {}, o = {}) => ({
+    tagName, src: "", type: "", textContent: "", muted: false, parentElement: null, ...o,
+    getAttribute: (a) => attrs[a] ?? null,
+    hasAttribute: (a) => a in attrs,
+  });
+  const preview = el("VIDEO", { src: "https://cdn.example.org/preview/teaser.mp4", loop: "", muted: "" });
+  const videos = [
+    el("VIDEO", { src: "/v/movie.mp4?sig=1" }),
+    el("VIDEO", { "data-src": "https://cdn.example.org/lazy/clip.webm" }),
+    el("VIDEO", { src: "https://cdn.example.org/stream.php?id=9" }),   // không đuôi → để webRequest lo
+    el("VIDEO", { src: "blob:https://site.example.com/abc" }),
+    preview,
+  ];
+  const sources = [
+    el("SOURCE", { src: "https://cdn.example.org/s/master.m3u8" }, { parentElement: videos[0] }),
+    el("SOURCE", { src: "https://cdn.example.org/preview/b.mp4" }, { parentElement: preview }),
+  ];
+  const scripts = [
+    el("SCRIPT", {}, { textContent: 'jwplayer("p").setup({file:"https:\\/\\/cdn.example.org\\/hls\\/ep7\\/index.m3u8?t=1",ad:"https://ads.example.org/pre.mp4"});' }),
+    el("SCRIPT", {}, { textContent: "const m = `https://cdn.example.org/d/manifest.mpd`;" }),
+    el("SCRIPT", {}, { src: "https://site.example.com/app.js", textContent: '"https://x.example.org/a.m3u8"' }),
+    el("SCRIPT", {}, { type: "text/template", textContent: '"https://x.example.org/tpl.m3u8"' }),
+  ];
+  const metas = [el("META", { property: "og:video", content: "https://cdn.example.org/og/full.mp4" })];
+  const document = {
+    readyState: "complete",
+    documentElement: {},
+    getElementsByTagName: (t) => ({ video: videos, source: sources, script: scripts })[t] || [],
+    querySelectorAll: () => metas,
+    addEventListener() {},
+  };
+  const posted = [];
+  const ctx = {
+    console, URL, Blob, TextDecoder, Response, Uint8Array, JSON, Promise, Set, String, Number, Math, atob, Object,
+    location: { href: "https://site.example.com/watch/1" },
+    postMessage: (m) => posted.push(m),
+    XMLHttpRequest: class { open() {} send() {} addEventListener() {} },
+    document,
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(new URL("../../extension/content/page-hook.js", import.meta.url), "utf8"), ctx);
+  assert.deepEqual(posted.map((m) => [m.kind, m.url, m.via]).sort(), [
+    ["DASH", "https://cdn.example.org/d/manifest.mpd", "dom"],
+    ["HLS", "https://cdn.example.org/hls/ep7/index.m3u8?t=1", "dom"],
+    ["HLS", "https://cdn.example.org/s/master.m3u8", "dom"],
+    ["MP4", "https://cdn.example.org/lazy/clip.webm", "dom"],
+    ["MP4", "https://cdn.example.org/og/full.mp4", "dom"],
+    ["MP4", "https://site.example.com/v/movie.mp4?sig=1", "dom"],
+  ]);
+});
+
 // ================= quảng cáo =================
 
 const S = (id, o = {}) => ({ id, kind: "MP4", url: `https://h/${id}.mp4`, frameId: 0, note: "", height: 0, durationSec: 0, videoId: "", progressive: false, bytes: 0, contentLength: 0, lastActivity: 0, firstSeen: 0, live: false, sessionRef: "", ...o });

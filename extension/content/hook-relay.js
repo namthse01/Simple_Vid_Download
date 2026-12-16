@@ -18,7 +18,7 @@
     if (!inline && !/^https?:/i.test(d.url)) return;
     if (sent.has(d.url) || sent.size > 500) return;
     sent.add(d.url);
-    const msg = { type: "stream.found", url: d.url, kind, via: d.via === "json" ? "json" : "content" };
+    const msg = { type: "stream.found", url: d.url, kind, via: d.via === "json" || d.via === "dom" ? d.via : "content" };
     if (inline) { msg.text = d.text; msg.base = typeof d.base === "string" ? d.base : location.href; }
     try {
       chrome.runtime.sendMessage(msg).catch(() => {});

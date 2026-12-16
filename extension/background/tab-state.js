@@ -39,8 +39,16 @@ export function whenReady(fn) {
 /** Đọc lại trạng thái các tab từ storage.session. Gọi một lần khi worker khởi động. */
 export async function restore() {
   try {
-    const all = await chrome.storage.session.get(null);
-    const openTabs = new Set((await chrome.tabs.query({})).map((t) => t.id));
+    // Worker vừa thức dậy: mọi sự kiện webRequest đang xếp hàng chờ bước này, nên chỉ đọc khoá
+    // "tab:" — khỏi kéo cả nội dung playlist (inl:) và tác vụ. getKeys có từ Chrome 130.
+    const ss = chrome.storage.session;
+    const [all, openList] = await Promise.all([
+      typeof ss.getKeys === "function"
+        ? ss.getKeys().then((keys) => ss.get(keys.filter((k) => k.startsWith(KEY_PREFIX))))
+        : ss.get(null),
+      chrome.tabs.query({}),
+    ]);
+    const openTabs = new Set(openList.map((t) => t.id));
     for (const [key, st] of Object.entries(all)) {
       if (!key.startsWith(KEY_PREFIX) || !st) continue;
       const tabId = Number(key.slice(KEY_PREFIX.length));

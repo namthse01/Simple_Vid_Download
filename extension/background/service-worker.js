@@ -284,8 +284,12 @@ function onStreamFound(tabId, frameId, frameUrl, msg) {
   const url = inline ? msg.url.slice(0, 300) : sn.stripRange(msg.url);
   if (!inline && !/^https?:/i.test(url)) return;
   if (!inline && sn.shouldSkip(url, { adFilter: false })) return;
-  const fromJson = msg.via === "json";
-  const what = inline ? "HLS dựng trong trang (blob:/data:)" : fromJson ? `${kind} trong JSON của API` : `${kind} (nhận theo nội dung)`;
+  // link đọc được trong JSON của API / trong trang (thẻ <video>, script) — chưa chắc đang phát
+  const notPlaying = msg.via === "json" || msg.via === "dom";
+  const what = inline ? "HLS dựng trong trang (blob:/data:)"
+    : msg.via === "json" ? `${kind} trong JSON của API`
+    : msg.via === "dom" ? `${kind} có sẵn trong trang (chưa phát)`
+    : `${kind} (nhận theo nội dung)`;
   noteDiag(tabId, "content", url, what);
   const adFilter = peekSettings()?.adFilter ?? true;
   tabState.whenReady(() => {
@@ -293,8 +297,7 @@ function onStreamFound(tabId, frameId, frameUrl, msg) {
       url,
       kind,
       frameId,
-      // link đọc được trong JSON chưa chắc đang phát → không giành lựa chọn
-      countActivity: !fromJson,
+      countActivity: !notPlaying,   // không giành lựa chọn của luồng đang phát thật
       // player trong iframe khác tên miền: Referer đúng là địa chỉ của chính iframe đó
       referer: frameUrl,
       userAgent: navigator.userAgent,
