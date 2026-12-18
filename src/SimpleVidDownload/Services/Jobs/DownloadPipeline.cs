@@ -31,6 +31,8 @@ public record PipelineRequest
     public string? LogName { get; init; }
     /// <summary>Livestream: ghi MPEG-TS, dừng bằng StopLive() (research R13).</summary>
     public bool Live { get; init; }
+    /// <summary>Tải về điện thoại (FR-030): ưu tiên H.264 + AAC ở mọi mức chất lượng.</summary>
+    public bool ForPhone { get; init; }
 }
 
 /// <summary>Kết quả cuối của một lần tải.</summary>
@@ -165,7 +167,7 @@ public sealed class DownloadPipeline
     {
         var args = YtDlpRunner.BuildDownloadArgs(
             url, folder, req.Quality, req.Playlist,
-            req.UseCookieFromBrowser, req.Browser, captured, title, overrideHeight, req.CookieFile, req.Live);
+            req.UseCookieFromBrowser, req.Browser, captured, title, overrideHeight, req.CookieFile, req.Live, req.ForPhone);
 
         Stage?.Invoke(req.Live ? "recording" : "fetching", []);
         var r = await RunYtDlpAsync(args, req.LogName, ct);
@@ -208,7 +210,7 @@ public sealed class DownloadPipeline
 
         Stage?.Invoke("dlVideo", []);
         var vArgs = YtDlpRunner.BuildDownloadArgs(videoUrl, folder, req.Quality, false,
-            req.UseCookieFromBrowser, req.Browser, req.Captured, title + ".hinh", null, req.CookieFile);
+            req.UseCookieFromBrowser, req.Browser, req.Captured, title + ".hinh", null, req.CookieFile, forPhone: req.ForPhone);
         var rv = await RunYtDlpAsync(vArgs, req.LogName, ct);
         if (rv is null) return Fail("DOWNLOAD_FAILED", "");
         if (rv.Cancelled) { CleanUpPartials(); return new PipelineResult { Cancelled = true }; }
@@ -216,7 +218,7 @@ public sealed class DownloadPipeline
 
         Stage?.Invoke("dlAudio", []);
         var aArgs = YtDlpRunner.BuildDownloadArgs(audio.Url, folder, req.Quality, false,
-            req.UseCookieFromBrowser, req.Browser, audio, title + ".tieng", null, req.CookieFile);
+            req.UseCookieFromBrowser, req.Browser, audio, title + ".tieng", null, req.CookieFile, forPhone: req.ForPhone);
         var ra = await RunYtDlpAsync(aArgs, req.LogName, ct);
         if (ra is null) return Fail("DOWNLOAD_FAILED", "");
         if (ra.Cancelled) { CleanUpPartials(); return new PipelineResult { Cancelled = true }; }
@@ -308,7 +310,23 @@ public sealed class DownloadPipeline
 
     // ================= chạy yt-dlp =================
 
+    /// <summary>
+    /// Chạy yt-dlp; YouTube thỉnh thoảng hỏi "có phải robot không" với một lượt gọi lẻ (gặp thật:
+    /// lần sau vài giây lại qua) → thử lại MỘT lần. Không lách gì cả: cùng lệnh, cùng mạng.
+    /// </summary>
     private async Task<YtDlpResult?> RunYtDlpAsync(List<string> args, string? logName, CancellationToken ct)
+    {
+        var r = await RunYtDlpOnceAsync(args, logName, ct);
+        if (r is { Success: false, Cancelled: false } && !ct.IsCancellationRequested && YtDlpRunner.LooksLikeBotCheck(r.StdErr))
+        {
+            Line?.Invoke("↻ YouTube: \"Sign in to confirm you're not a bot\" — thử lại sau 5 giây");
+            try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { return r; }
+            r = await RunYtDlpOnceAsync(args, logName, ct);
+        }
+        return r;
+    }
+
+    private async Task<YtDlpResult?> RunYtDlpOnceAsync(List<string> args, string? logName, CancellationToken ct)
     {
         _runner = new YtDlpRunner();
         _runner.LineReceived += l => Line?.Invoke(l);

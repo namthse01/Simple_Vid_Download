@@ -6,7 +6,9 @@
 //               tải trong offscreen document (offscreen/engine.js) dựng file MP4 trong RAM, rồi
 //               chrome.downloads lưu.
 //  - "app":     YouTube → ứng dụng DCDownload (yt-dlp) qua native messaging (app-bridge.js); ứng dụng
-//               lưu file vào thư mục tải của nó. Không có ứng dụng thì YouTube rơi về "engine".
+//               lưu file vào thư mục tải của nó. Không có ứng dụng thì báo YT_NEEDS_APP.
+// Gửi sang điện thoại (spec 002, meta.phone): tác vụ "Tải về điện thoại" báo tiến độ / file cho cửa sổ
+// gửi của ứng dụng (phone.item); hết phiên (phone.ended) thì xoá bản tạm trừ khi người dùng giữ lại.
 // Bộ máy chạy tối đa settings.maxParallel tác vụ cùng lúc; tác vụ dư nằm "queued".
 //
 // Danh sách tác vụ nằm trong bộ nhớ + chrome.storage.session (RAM, mất khi tắt trình duyệt).
@@ -34,7 +36,8 @@ const PERSIST_MS = 500;
 /**
  * jobId -> { snap: JobSnapshot, meta }
  * meta: { engine, tabId, pageUrl, incognito, quality, downloadId, referer, notified, recorded,
- *         spec: {kind, job}|null, started, blobUrl, logs: string[] }
+ *         spec: {kind, job}|null, started, blobUrl, logs: string[],
+ *         phone?: {sessionId, temp, app?, ended?, kept?, cleaned?, gone?, final?, lastSent?} }
  */
 const jobs = new Map();
 let ready = null;
@@ -57,6 +60,7 @@ export function init() {
 
     direct.setUpdateSink((jobId, patch) => patch && applyPatch(jobId, patch));
     app.setUpdateSink(onAppUpdate);
+    app.setPhoneEndedSink(onPhoneEnded);
     direct.setReleaseSink((jobId, blobUrl) => {
       engine.revoke(blobUrl);
       const j = jobs.get(jobId);
@@ -100,6 +104,7 @@ export function init() {
     }
     changed();
     pump();
+    sweepPhoneTemps().catch((e) => console.warn("[jobs] phone sweep", e));
   })();
   return ready;
 }
@@ -146,13 +151,24 @@ function applyPatch(jobId, patch) {
     else logLine(cur, "kết thúc: " + cur.snap.state + (cur.snap.errorCode ? " " + cur.snap.errorCode : "") + (errorDetail ? " (" + errorDetail + ")" : ""));
     finish(cur);
   }
+  phoneSync(cur);
   changed();
 }
 
 /** JobSnapshot từ ứng dụng (job.update / job.list). */
 function onAppUpdate(snap) {
   const j = jobs.get(snap.jobId);
-  if (!j || j.meta.engine !== "app" || isFinal(j.snap.state)) return;
+  if (!j || j.meta.engine !== "app") return;
+  if (snap.phoneSessionId && j.meta.phone && !j.meta.phone.sessionId) j.meta.phone.sessionId = snap.phoneSessionId;
+  if (isFinal(j.snap.state)) {
+    // Tải về điện thoại: bấm "Giữ lại trên máy tính" sau khi xong → ứng dụng chuyển file, đường dẫn đổi
+    if (j.meta.phone && snap.outputPath && snap.outputPath !== j.snap.outputPath) {
+      j.snap = { ...j.snap, outputPath: snap.outputPath };
+      history.update(j.snap.jobId, { outputPath: snap.outputPath }).catch(() => {});
+      changed();
+    }
+    return;
+  }
   const patch = {};
   for (const k of ["state", "stage", "stageArgs", "progress", "speedBps", "etaSec", "liveElapsedSec",
     "outputPath", "requestedHeight", "actualHeight", "errorCode", "finishedAt", "live"]) {
@@ -168,7 +184,9 @@ function onAppUpdate(snap) {
 }
 
 function appIdleCheck() {
-  const busy = () => [...jobs.values()].some((j) => j.meta.engine === "app" && !isFinal(j.snap.state));
+  // còn tác vụ của ứng dụng, hoặc còn phiên gửi sang điện thoại chưa nhận phone.ended → giữ cổng
+  const busy = () => [...jobs.values()].some((j) =>
+    (j.meta.engine === "app" && !isFinal(j.snap.state)) || (j.meta.phone && !j.meta.phone.ended));
   if (!busy()) app.closeWhenIdle(busy);
 }
 
@@ -191,6 +209,7 @@ export async function onEngineEvent(msg) {
       // YouTube: bộ máy báo tiêu đề thật của video (đẹp hơn tiêu đề tab)
       const better = title ? safeFileName(String(title)) : "";
       j.snap = { ...j.snap, ...p, ...(better ? { title: better } : {}), state: p.stage === "mergeAv" ? "merging" : (p.stage ? "running" : j.snap.state) };
+      phoneSync(j);
       changed();
       return;
     }
@@ -210,9 +229,14 @@ export async function onEngineEvent(msg) {
         pump();
         return;
       }
+      if (j.meta.phone && !j.meta.phone.app) {
+        await uploadToPhone(j, msg.blobUrl);
+        pump();
+        return;
+      }
       const settings = await getSettings();
       try {
-        const downloadId = await direct.saveBlob({ jobId: j.snap.jobId, blobUrl: msg.blobUrl, title: j.snap.title, saveAs: settings.saveAs });
+        const downloadId = await direct.saveBlob({ jobId: j.snap.jobId, blobUrl: msg.blobUrl, title: j.snap.title, saveAs: settings.saveAs && !j.meta.phone });
         j.meta.downloadId = downloadId;
         changed();
       } catch (e) {
@@ -256,6 +280,10 @@ async function finish(entry) {
       result: snap.state,
       errorCode: snap.errorCode ?? null,
       finishedAt: snap.finishedAt || Date.now(),
+      phoneSessionId: meta.phone?.sessionId || undefined,
+      phoneTemp: !!(meta.phone?.temp && !meta.phone.app),
+      phoneKept: !!meta.phone?.kept,
+      phoneCleaned: !!meta.phone?.cleaned,
     }).catch((e) => console.warn("[jobs] history", e));
     broadcastUi("history");
   }
@@ -400,12 +428,22 @@ async function createStreamJob(src, overrides = {}) {
   const referer = session.referer || src.pageUrl || "";
   const jobId = crypto.randomUUID();
   const base = { tabId: src.tabId, pageUrl: src.pageUrl, incognito: !!src.incognito, quality, referer };
+  const toPhone = !!overrides.toPhone;
+  if (toPhone) {
+    // Tải về điện thoại: cửa sổ gửi + mã QR hiện ngay, mục "đang chuẩn bị" tới khi tải xong (FR-027)
+    if (![DASH, HLS, MP4, AUDIO].includes(stream.kind)) throw new JobError(ErrorCode.UNSUPPORTED_FORMAT);
+    await requirePhoneApp();
+    const ext = stream.kind === AUDIO ? "m4a" : "mp4";
+    const r = await app.request("phone.open", { temp: true, items: [{ key: jobId, name: `${title}.${ext}` }] })
+      .catch((e) => { throw new JobError(phoneErr(e.code), e.detail || ""); });
+    base.phone = { sessionId: r.sessionId, temp: true };
+  }
 
   // DASH (.mpd) → bộ máy tải đọc manifest
   if (stream.kind === DASH) {
     const entry = addLocal(jobId,
       { title, url: stream.url, requestedHeight: maxHeightFor(quality), engine: "engine" },
-      { ...base, engine: "engine", spec: { kind: "dash", job: { url: stream.url, maxHeight: maxHeightFor(quality) } } });
+      { ...base, engine: "engine", spec: { kind: "dash", job: { url: stream.url, maxHeight: maxHeightFor(quality), ...(toPhone ? { toPhone } : {}) } } });
     logLine(entry, `DASH · ${hostOnly(stream.url)} · trang ${hostOnly(src.pageUrl)}`);
     pump();
     return { jobId, engine: "engine" };
@@ -414,12 +452,23 @@ async function createStreamJob(src, overrides = {}) {
   // HLS hoặc hình + tiếng tách → bộ máy tải
   if (stream.kind === HLS || (stream.kind === MP4 && audio)) {
     const spec = stream.kind === HLS
-      ? { kind: "hls", job: { url: stream.url, maxHeight: maxHeightFor(quality), live: !!src.live, ...(src.inline || {}) } }
+      ? { kind: "hls", job: { url: stream.url, maxHeight: maxHeightFor(quality), live: !!src.live, ...(src.inline || {}), ...(toPhone ? { toPhone } : {}) } }
       : { kind: "pair", job: { videoUrl: stream.url, audioUrl: audio.url } };
     const entry = addLocal(jobId,
       { title, url: stream.url, live: stream.kind === HLS && !!src.live, requestedHeight: maxHeightFor(quality), engine: "engine" },
       { ...base, engine: "engine", spec });
     logLine(entry, `${spec.kind === "hls" ? "HLS" : "MP4 + tiếng"} · ${hostOnly(stream.url)} · trang ${hostOnly(src.pageUrl)}`);
+    pump();
+    return { jobId, engine: "engine" };
+  }
+
+  // MP4 (hoặc file tiếng) trọn vẹn cho điện thoại → bộ máy tải dựng Blob rồi gửi thẳng vào phiên của
+  // ứng dụng: không qua chrome.downloads (Chrome bật "Hỏi vị trí lưu" thì lần nào cũng hiện hộp chọn
+  // nơi lưu), không để lại file trong Tải xuống
+  if (toPhone && (stream.kind === MP4 || stream.kind === AUDIO)) {
+    const entry = addLocal(jobId, { title, url: stream.url, engine: "engine" },
+      { ...base, engine: "engine", ext: stream.kind === AUDIO ? "m4a" : "mp4", spec: { kind: "file", job: { url: stream.url } } });
+    logLine(entry, `tải cho điện thoại · ${hostOnly(stream.url)}`);
     pump();
     return { jobId, engine: "engine" };
   }
@@ -431,7 +480,7 @@ async function createStreamJob(src, overrides = {}) {
       { ...base, engine: "browser", ext });
     logLine(entry, `tải thẳng · ${hostOnly(stream.url)}`);
     try {
-      const downloadId = await direct.start({ jobId, url: stream.url, title, referer, saveAs: settings.saveAs, ext });
+      const downloadId = await direct.start({ jobId, url: stream.url, title, referer, saveAs: settings.saveAs && !toPhone, ext });
       applyPatch(jobId, { state: "running", downloadId });
     } catch (e) {
       if (e?.code === "NEEDS_REFERER") {
@@ -446,6 +495,7 @@ async function createStreamJob(src, overrides = {}) {
       }
       jobs.delete(jobId);
       changed();
+      if (base.phone) phoneItem({ snap: { jobId }, meta: base }, { state: "failed", errorCode: e?.code || ErrorCode.DOWNLOAD_FAILED });
       throw new JobError(e?.code || ErrorCode.DOWNLOAD_FAILED);
     }
     return { jobId, engine: "browser" };
@@ -468,15 +518,22 @@ async function createYoutubeJob(videoId, src, overrides = {}) {
   const live = !!src.live;
   const title = titleFor(src.pageTitle, videoId);
 
+  const toPhone = !!overrides.toPhone && !live;
   let hello;
-  try {
-    hello = await app.connect();
-  } catch (e) {
-    throw new JobError(e.code === "APP_MISSING" || !e.code ? ErrorCode.YT_NEEDS_APP : e.code, e.detail || "");
+  if (toPhone) {
+    hello = await requirePhoneApp();
+  } else {
+    try {
+      hello = await app.connect();
+    } catch (e) {
+      throw new JobError(e.code === "APP_MISSING" || !e.code ? ErrorCode.YT_NEEDS_APP : e.code, e.detail || "");
+    }
   }
   const entry = addLocal(jobId,
     { title, url: watchUrl, live, requestedHeight: maxHeightFor(quality), engine: "app", state: "queued", stage: "fetching" },
-    { tabId: src.tabId ?? null, pageUrl: watchUrl, incognito: !!src.incognito, quality, referer: "", engine: "app" });
+    { tabId: src.tabId ?? null, pageUrl: watchUrl, incognito: !!src.incognito, quality, referer: "", engine: "app",
+      // ứng dụng tự tải vào thư mục tạm của phiên và tự xoá (Owner App) — tiện ích chỉ hiện trạng thái
+      ...(toPhone ? { phone: { sessionId: "", temp: false, app: true } } : {}) });
   logLine(entry, `YouTube · ${videoId} → ứng dụng DCDownload ${hello.appVersion || ""} (yt-dlp)`);
   try {
     await app.request("job.create", {
@@ -490,6 +547,7 @@ async function createYoutubeJob(videoId, src, overrides = {}) {
       folder: "",           // thư mục tải mặc định của ứng dụng
       live,
       incognito: !!src.incognito,
+      ...(toPhone ? { toPhone: true } : {}),
     });
   } catch (e) {
     logLine(entry, "ứng dụng từ chối: " + (e.code || "") + (e.detail ? " (" + e.detail + ")" : ""));
@@ -656,6 +714,7 @@ export async function retry(jobId) {
       await app.request("job.create", {
         jobId, source: { type: "page", url: j.snap.url }, pageUrl: j.snap.url, title: j.snap.title,
         quality: j.meta.quality, playlist: false, upscaleTarget: 0, folder: "", live: !!j.snap.live, incognito: !!j.meta.incognito,
+        ...(j.meta.phone?.app ? { toPhone: true } : {}),
       }).catch((e2) => { throw new JobError(e2.code || ErrorCode.DOWNLOAD_FAILED); });
     }
     return {};
@@ -697,7 +756,10 @@ export async function log(jobId, fromLine = 0) {
 export async function list() {
   await init();
   return [...jobs.values()]
-    .map(({ snap, meta }) => ({ ...snap, engine: meta.engine, tabId: meta.tabId, pageUrl: meta.pageUrl, quality: meta.quality }))
+    .map(({ snap, meta }) => ({
+      ...snap, engine: meta.engine, tabId: meta.tabId, pageUrl: meta.pageUrl, quality: meta.quality,
+      phone: meta.phone ? { ended: !!meta.phone.ended, kept: !!meta.phone.kept, cleaned: !!meta.phone.cleaned, uploaded: !!meta.phone.uploaded } : null,
+    }))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
@@ -721,4 +783,242 @@ export async function open(jobId, opts = {}) {
   if (downloadId == null) throw new JobError(ErrorCode.FILE_GONE);
   if (opts.reveal) await direct.show(downloadId); else await direct.open(downloadId);
   return {};
+}
+
+// ================= Gửi sang điện thoại (spec 002) =================
+
+/** Lỗi nối ứng dụng (chưa cài / không mở được) → PHONE_NEEDS_APP; mã khác giữ nguyên. */
+function phoneErr(code) {
+  if (!code || code === "APP_MISSING" || code === "AGENT_START_FAILED") return ErrorCode.PHONE_NEEDS_APP;
+  if (code === ErrorCode.UNSUPPORTED_FORMAT) return ErrorCode.NOT_MEDIA_FILE;   // phone.*: file không phải media
+  return code;
+}
+
+/** Nối ứng dụng và kiểm nó có tính năng điện thoại. Trả phản hồi hello. */
+async function requirePhoneApp() {
+  let hello;
+  try {
+    hello = await app.connect();
+  } catch (e) {
+    throw new JobError(ErrorCode.PHONE_NEEDS_APP, e?.code || "");
+  }
+  if (!app.hasFeature("phone")) throw new JobError(ErrorCode.APP_OUTDATED, hello?.appVersion || "");
+  return hello;
+}
+
+/** Đường dẫn file chrome.downloads đã lưu xong và còn trên đĩa; "" nếu không. */
+async function downloadedPath(downloadId) {
+  if (downloadId == null) return "";
+  try {
+    const [it] = await chrome.downloads.search({ id: downloadId });
+    return it && it.state === "complete" && it.exists ? it.filename || "" : "";
+  } catch { return ""; }
+}
+
+function phoneItem(entry, payload) {
+  const ph = entry.meta.phone;
+  if (!ph?.sessionId || ph.gone) return;
+  app.request("phone.item", { sessionId: ph.sessionId, key: entry.snap.jobId, ...payload }).catch((e) => {
+    // phiên đã đóng → thôi gửi cho phiên đó
+    if (e?.code === ErrorCode.SESSION_GONE) { ph.gone = true; persist(); }
+  });
+}
+
+/**
+ * Tác vụ "Tải về điện thoại" (meta.phone.temp) đổi trạng thái → báo cửa sổ gửi: tiến độ ≤ 1 lần/giây,
+ * xong → ready + đường dẫn (chrome.downloads), lỗi / hủy → failed. Phiên đã đóng mà file vừa xong →
+ * xoá luôn bản tạm (người dùng không giữ lại).
+ */
+function phoneSync(entry) {
+  const ph = entry.meta.phone;
+  if (!ph || ph.app) return;
+  const s = entry.snap;
+  if (ph.ended) {
+    if (isFinal(s.state) && ph.temp && !ph.kept && !ph.cleaned) cleanupTemp(entry.snap.jobId, entry.meta.downloadId);
+    return;
+  }
+  if (ph.gone || ph.final) return;
+  if (isFinal(s.state)) {
+    ph.final = true;
+    if (s.state === "done" && ph.uploaded) {
+      // máy chủ của ứng dụng đã nhận file và tự chuyển mục sang Ready
+    } else if (s.state === "done") {
+      downloadedPath(entry.meta.downloadId).then((path) => {
+        if (path) phoneItem(entry, { state: "ready", path });
+        else phoneItem(entry, { state: "failed", errorCode: ErrorCode.FILE_GONE });
+      });
+    } else {
+      phoneItem(entry, { state: "failed", errorCode: s.errorCode || (s.state === "cancelled" ? ErrorCode.CANCELLED : ErrorCode.DOWNLOAD_FAILED) });
+    }
+    return;
+  }
+  const now = Date.now();
+  if (now - (ph.lastSent || 0) < 1000) return;
+  ph.lastSent = now;
+  const progress = typeof s.progress === "number" ? Math.max(0, Math.min(1, s.progress / 100)) : null;
+  phoneItem(entry, { state: "preparing", progress });
+}
+
+/**
+ * Tác vụ "Tải về điện thoại" của bộ máy tải xong: PUT Blob vào phiên gửi (127.0.0.1:<cổng>/t/<mã>/up/<jobId>).
+ * Cổng + mã lấy mới từ phone.state — không lưu ở đâu (FR-025). File là bản tạm của ứng dụng: xoá khi
+ * phiên kết thúc, trừ khi người dùng bấm Giữ lại trên máy tính.
+ */
+async function uploadToPhone(j, blobUrl) {
+  const jobId = j.snap.jobId;
+  const ph = j.meta.phone;
+  let target = "";
+  try {
+    if (!ph.ended && ph.sessionId) {
+      const st = await app.request("phone.state", { sessionId: ph.sessionId });
+      const u = new URL(st.url || "");
+      if (u.port && /^\/t\/[\w-]+\/$/.test(u.pathname)) target = `http://127.0.0.1:${u.port}${u.pathname}up/${encodeURIComponent(jobId)}`;
+    }
+  } catch { /* phiên đã đóng / ứng dụng không trả lời */ }
+  if (!target) {
+    engine.revoke(blobUrl);
+    applyPatch(jobId, { state: "failed", errorCode: ErrorCode.SESSION_GONE, stage: "", finishedAt: Date.now() });
+    return;
+  }
+  j.snap = { ...j.snap, stage: "phoneSending" };
+  changed();
+  const r = await engine.upload(blobUrl, target);
+  engine.revoke(blobUrl);
+  if (r?.ok) {
+    ph.uploaded = true;
+    logLine(j, "đã gửi vào phiên của ứng dụng (thư mục tạm)");
+    applyPatch(jobId, { state: "done", stage: "", progress: 100, finishedAt: Date.now() });
+    return;
+  }
+  const code = r?.status === 415 ? ErrorCode.NOT_MEDIA_FILE
+    : r?.status === 409 || r?.status === 404 ? ErrorCode.SESSION_GONE
+    : r?.status === 507 ? ErrorCode.DISK
+    : ErrorCode.DOWNLOAD_FAILED;
+  logLine(j, `gửi vào phiên của ứng dụng lỗi (HTTP ${r?.status || "—"})`);
+  applyPatch(jobId, { state: "failed", errorCode: code, stage: "", finishedAt: Date.now() });
+}
+
+/** Bản tạm của phiên đã đóng mà không được giữ lại: xoá file + xoá khỏi danh sách tải của trình duyệt. */
+async function cleanupTemp(jobId, downloadId) {
+  const j = jobs.get(jobId);
+  if (j?.meta.phone) j.meta.phone.cleaned = true;
+  if (downloadId != null) {
+    try { await chrome.downloads.removeFile(downloadId); } catch { /* file không còn */ }
+    try { await chrome.downloads.erase({ id: downloadId }); } catch { }
+  }
+  await history.update(jobId, { phoneCleaned: true }).catch(() => {});
+  persist();
+}
+
+/** phone.ended { sessionId, kept, received } từ ứng dụng. */
+async function onPhoneEnded({ sessionId, kept = [], received = [] }) {
+  await init();
+  const keptSet = new Set(Array.isArray(kept) ? kept : []);
+  const got = new Set(Array.isArray(received) ? received : []);
+  for (const j of jobs.values()) {
+    const ph = j.meta.phone;
+    if (!ph || ph.sessionId !== sessionId || ph.ended) continue;
+    ph.ended = true;
+    ph.kept = keptSet.has(j.snap.jobId);
+    logLine(j, "phiên gửi sang điện thoại đã đóng" + (got.has(j.snap.jobId) ? " (điện thoại đã nhận đủ)" : "") + (ph.kept ? " — giữ lại trên máy" : ""));
+    if (ph.kept) {
+      await history.update(j.snap.jobId, { phoneKept: true }).catch(() => {});
+    } else if (ph.app) {
+      ph.cleaned = true;   // ứng dụng tự xoá bản tạm của nó
+      await history.update(j.snap.jobId, { phoneCleaned: true }).catch(() => {});
+    } else if (ph.temp) {
+      if (isFinal(j.snap.state)) await cleanupTemp(j.snap.jobId, j.meta.downloadId);
+      else cancel(j.snap.jobId).catch(() => {});   // đóng cửa sổ gửi giữa chừng: thôi tải (xoá khi kết thúc)
+    }
+  }
+  // mục chỉ còn trong lịch sử (tác vụ đã rời danh sách)
+  const left = await history.byPhone((h) => h.phoneSessionId === sessionId && !h.phoneCleaned && !h.phoneKept && !jobs.has(h.jobId));
+  for (const h of left) {
+    if (keptSet.has(h.jobId)) await history.update(h.jobId, { phoneKept: true });
+    else if (h.phoneTemp) await cleanupTemp(h.jobId, h.downloadId);
+  }
+  changed();
+  broadcastUi("history");
+  appIdleCheck();
+}
+
+/**
+ * Khởi động: bản tạm của phiên đã kết thúc mà chưa dọn (trình duyệt tắt trước khi nhận phone.ended)
+ * → removeFile + erase. Bỏ qua phiên của tác vụ còn sống (worker chỉ vừa khởi động lại).
+ */
+async function sweepPhoneTemps() {
+  const alive = new Set([...jobs.values()].filter((j) => j.meta.phone && !j.meta.phone.ended).map((j) => j.meta.phone.sessionId));
+  const stale = await history.byPhone((h) => h.phoneTemp && !h.phoneKept && !h.phoneCleaned && h.downloadId != null && !alive.has(h.phoneSessionId));
+  for (const h of stale) await cleanupTemp(h.jobId, h.downloadId);
+  if (stale.length) broadcastUi("history");
+}
+
+/**
+ * phone.send: tác vụ đã xong → cửa sổ gửi của ứng dụng (mở mới hoặc thêm vào phiên đang mở).
+ * Tác vụ trong hàng đợi hoặc trong lịch sử.
+ */
+export async function sendToPhone(jobId) {
+  await init();
+  const live = jobs.get(jobId);
+  const h = live ? null : await history.get(jobId);
+  if (!live && !h) throw new JobError(ErrorCode.FILE_GONE);
+  if ((live?.snap.state ?? h?.result) !== "done") throw new JobError(ErrorCode.FILE_GONE);
+  const path = (live?.meta.engine ?? h?.engine) === "app"
+    ? live?.snap.outputPath || h?.outputPath || ""
+    : await downloadedPath(live?.meta.downloadId ?? h?.downloadId);
+  if (!path) throw new JobError(ErrorCode.FILE_GONE);
+  await requirePhoneApp();
+  const name = path.split(/[\\/]/).pop();
+  const r = await app.request("phone.send", { items: [{ path, name }] })
+    .catch((e) => { throw new JobError(phoneErr(e.code), e.detail || ""); });
+  appIdleCheck();
+  return { sessionId: r.sessionId || "" };
+}
+
+/**
+ * Trạng thái phiên gửi cho khung mã QR (2.3.0). `jobId` → phiên của tác vụ "Tải về điện thoại"
+ * (YouTube: ứng dụng báo phoneSessionId sau khi tác vụ bắt đầu → { waiting: true } trong lúc chờ).
+ * Trả cả `url` có mã bí mật — chỉ chuyển cho trang đang hiện mã, KHÔNG lưu ở đâu (FR-025).
+ */
+export async function phoneState({ sessionId = "", jobId = "" } = {}) {
+  await init();
+  let sid = typeof sessionId === "string" ? sessionId : "";
+  if (!sid && jobId) {
+    const j = jobs.get(jobId);
+    if (!j?.meta.phone || j.meta.phone.ended) return { ended: true };
+    sid = j.meta.phone.sessionId || "";
+    if (!sid) {
+      // tác vụ hỏng trước khi ứng dụng kịp mở phiên
+      if (isFinal(j.snap.state)) return { ended: true, error: j.snap.errorCode || "" };
+      return { waiting: true };
+    }
+  }
+  if (!sid) return { ended: true };
+  try {
+    const r = await app.request("phone.state", { sessionId: sid });
+    return {
+      sessionId: sid, url: r.url || "", state: r.state, network: r.network || null,
+      firewall: r.firewall || "ok", receivers: r.receivers || 0, items: Array.isArray(r.items) ? r.items : [],
+    };
+  } catch (e) {
+    if (e?.code === ErrorCode.SESSION_GONE) return { ended: true };
+    return { error: phoneErr(e?.code) };
+  } finally {
+    appIdleCheck();
+  }
+}
+
+/** phone.close / phone.window / phone.firewall: chuyển nguyên cho ứng dụng. */
+export async function phoneRelay(type, payload) {
+  try {
+    const r = await app.request(type, payload);
+    if (type === "phone.firewall") return { firewall: r.firewall || "" };
+    if (type === "phone.keep") return { path: typeof r.path === "string" ? r.path : "" };
+    return {};
+  } catch (e) {
+    if (e?.code === ErrorCode.SESSION_GONE) return {};
+    return { error: phoneErr(e?.code) };
+  } finally {
+    appIdleCheck();
+  }
 }

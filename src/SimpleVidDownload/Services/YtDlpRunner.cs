@@ -97,6 +97,7 @@ public class YtDlpRunner
             WorkingDirectory = AppPaths.AppRoot
         };
         foreach (var a in full) psi.ArgumentList.Add(a);
+        await NetCheck.ApplyAsync(psi);   // --force-ipv4: IPv6 chập chờn làm chậm vài phút và gây 403 (NetCheck)
 
         // để yt-dlp thấy deno.exe + ffmpeg.exe (deno cần cho YouTube chất lượng cao)
         psi.Environment["PATH"] = AppPaths.EngineDir + ";" + Environment.GetEnvironmentVariable("PATH");
@@ -264,6 +265,10 @@ public class YtDlpRunner
         return null;
     }
 
+    /// <summary>YouTube đòi xác nhận không phải robot (yt-dlp: "Sign in to confirm you’re not a bot").</summary>
+    public static bool LooksLikeBotCheck(string stdErr) =>
+        !string.IsNullOrEmpty(stdErr) && stdErr.Contains("not a bot", StringComparison.OrdinalIgnoreCase);
+
     private static void WriteLog(string outText, string errText)
     {
         try
@@ -321,6 +326,7 @@ public class YtDlpRunner
             WorkingDirectory = AppPaths.AppRoot
         };
         foreach (var x in a) psi.ArgumentList.Add(x);
+        await NetCheck.ApplyAsync(psi);
         psi.Environment["PATH"] = AppPaths.EngineDir + ";" + Environment.GetEnvironmentVariable("PATH");
 
         try
@@ -362,10 +368,12 @@ public class YtDlpRunner
         "^(?!(?:mp4|m4v|m4a|mov|webm|weba|mkv|mka|avi|wmv|flv|f4v|3gp|3g2|ts|mts|m2ts|"
         + "mpg|mpeg|ogg|ogv|oga|opus|mp3|aac|wav|flac)$).+$";
 
+    private static readonly int[] PhoneHeights = [2160, 1440, 1080, 720, 480];
+
     public static List<string> BuildDownloadArgs(
         string url, string folder, int qualityIndex, bool playlist,
         bool useCookie, string browser, CapturedLink? captured, string? titleForFile,
-        int? overrideHeight = null, string? cookieFile = null, bool live = false)
+        int? overrideHeight = null, string? cookieFile = null, bool live = false, bool forPhone = false)
     {
         var a = new List<string>
         {
@@ -401,11 +409,16 @@ public class YtDlpRunner
         if (overrideHeight is int oh)
         {
             // dùng khi bật nâng cấp AI: đích do người dùng chọn quyết định, không theo ô chất lượng
-            Video(oh, oh >= 1440 ? "vp9" : "avc1");
+            Video(oh, oh >= 1440 && !forPhone ? "vp9" : "avc1");
         }
         else
         {
-            switch (qualityIndex)
+            // Tải về điện thoại (FR-030): mức nào cũng ưu tiên H.264 vì iPhone không phát VP9 trong
+            // Tệp / Ảnh. Từ 1440p trở lên YouTube không có H.264 thì yt-dlp tự lùi về VP9; cửa sổ gửi
+            // sẽ cảnh báo iPhone và đề nghị chuyển định dạng.
+            if (forPhone && qualityIndex is >= 0 and <= 4)
+                Video(PhoneHeights[qualityIndex], "avc1");
+            else switch (qualityIndex)
             {
                 case 0: Video(2160, "vp9"); break;   // 4K nếu có, không có thì tự lùi xuống
                 case 1: Video(1440, "vp9"); break;

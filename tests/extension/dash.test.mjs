@@ -70,6 +70,28 @@ test("pickDash: ≤ chất lượng, tiếng mặc định (Role main) bitrate c
   assert.equal(pickDash(mpd, 0).audio.id, "a128", "track main thắng track fr dù fr bitrate cao hơn");
 });
 
+test("pickDash compat (điện thoại): bỏ HEVC / AV1 / Opus khi có H.264 / AAC", () => {
+  const xml = `<MPD type="static" mediaPresentationDuration="PT10S"><Period><BaseURL>https://cdn.example.com/</BaseURL>
+    <AdaptationSet contentType="video" mimeType="video/mp4">
+      <Representation id="av1" codecs="av01.0.08M.08" bandwidth="3000000" height="1080"><BaseURL>av1.mp4</BaseURL></Representation>
+      <Representation id="hevc" codecs="hvc1.1.6.L120.90" bandwidth="4000000" height="1080"><BaseURL>hevc.mp4</BaseURL></Representation>
+      <Representation id="h264" codecs="avc1.640028" bandwidth="5000000" height="720"><BaseURL>h264.mp4</BaseURL></Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" mimeType="audio/mp4">
+      <Representation id="opus" codecs="opus" bandwidth="160000"><BaseURL>opus.mp4</BaseURL></Representation>
+      <Representation id="aac" codecs="mp4a.40.2" bandwidth="128000"><BaseURL>aac.mp4</BaseURL></Representation>
+    </AdaptationSet></Period></MPD>`;
+  const mpd = parseMpd(xml, BASE);
+  assert.equal(pickDash(mpd, 0).video.id, "hevc", "bình thường: cao nhất");
+  assert.equal(pickDash(mpd, 0).audio.id, "opus");
+  const phone = pickDash(mpd, 0, { compat: true });
+  assert.equal(phone.video.id, "h264");
+  assert.equal(phone.audio.id, "aac");
+  // không có bản H.264 nào → vẫn tải (ứng dụng chuyển định dạng sau)
+  const onlyHevc = { ...mpd, videos: mpd.videos.filter((r) => r.id !== "h264") };
+  assert.equal(pickDash(onlyHevc, 0, { compat: true }).video.id, "hevc");
+});
+
 test("SegmentTimeline $Time$ có r (lặp) và r=-1 (tới hết Period)", () => {
   const xml = `<MPD type="static" mediaPresentationDuration="PT12S"><Period><BaseURL>https://edge.example.net/x/</BaseURL>
     <AdaptationSet contentType="video" mimeType="video/mp4">

@@ -11,7 +11,7 @@
     <RootNamespace>DCDownloadSetup</RootNamespace>
     <Product>DCDownload Setup</Product>
     <AssemblyTitle>Cài đặt DCDownload</AssemblyTitle>
-    <Version>2.2.0</Version>
+    <Version>2.3.0</Version>
     <ApplicationIcon>..\SimpleVidDownload\appicon.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>

@@ -37,6 +37,11 @@ export async function add(entry) {
     errorCode: entry.errorCode ?? null,
     finishedAt: entry.finishedAt || Date.now(),
   };
+  // Gửi sang điện thoại (spec 002): phiên gửi, bản tạm cần xoá khi hết phiên, đã giữ lại, đã dọn
+  if (entry.phoneSessionId) clean.phoneSessionId = String(entry.phoneSessionId);
+  if (entry.phoneTemp) clean.phoneTemp = true;
+  if (entry.phoneKept) clean.phoneKept = true;
+  if (entry.phoneCleaned) clean.phoneCleaned = true;
   const rest = list.filter((h) => h.jobId !== clean.jobId);
   await save([clean, ...rest]);
   return true;
@@ -50,6 +55,23 @@ export async function query({ text = "", limit = 50, offset = 0 } = {}) {
     ? list.filter((h) => h.title.toLowerCase().includes(q) || hostOf(h.pageUrl).includes(q))
     : list;
   return { items: hit.slice(offset, offset + limit), total: hit.length };
+}
+
+/** Sửa vài trường phone* (và outputPath) của một mục; không có mục thì thôi. */
+export async function update(jobId, patch) {
+  const list = await load();
+  const i = list.findIndex((h) => h.jobId === jobId);
+  if (i < 0) return false;
+  for (const k of ["phoneTemp", "phoneKept", "phoneCleaned"]) if (patch[k] !== undefined) list[i][k] = !!patch[k];
+  // Giữ lại trên máy tính (tác vụ của ứng dụng): file chuyển khỏi thư mục tạm
+  if (typeof patch.outputPath === "string" && patch.outputPath) list[i].outputPath = patch.outputPath;
+  await save(list);
+  return true;
+}
+
+/** Mục của phiên gửi sang điện thoại (dọn bản tạm khi phone.ended / khi khởi động). */
+export async function byPhone(filter) {
+  return (await load()).filter((h) => h.phoneSessionId && filter(h));
 }
 
 export async function get(jobId) {

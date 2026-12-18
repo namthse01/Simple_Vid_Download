@@ -1,7 +1,9 @@
 // Trang tác vụ: Hàng đợi (tác vụ đang chạy + vừa xong) và Lịch sử, kèm hộp xem log.
 
 import { t, applyDataT, getLanguage, onLanguageChanged, errorText } from "../shared/loc.js";
-import { renderJob, stateText, send } from "../shared/job-view.js";
+import { renderJob, stateText, send, openInstaller } from "../shared/job-view.js";
+import { mountPhonePanel } from "../shared/phone-panel.js";
+import { NEEDS_APP_CODES } from "../shared/protocol.js";
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 50;
@@ -13,7 +15,7 @@ let pane = location.hash === "#history" ? "history" : "queue";
 
 // ================= thông báo =================
 
-function notice(text, kind = "bad", extra = "") {
+function notice(text, kind = "bad", extra = "", action = null) {
   const n = $("notice");
   n.textContent = text;
   if (extra) {
@@ -22,6 +24,14 @@ function notice(text, kind = "bad", extra = "") {
     p.style.margin = "4px 0 0";
     n.append(p);
   }
+  if (action) {
+    const b = document.createElement("button");
+    b.className = "small primary";
+    b.textContent = t(action.key);
+    b.style.marginTop = "8px";
+    b.addEventListener("click", action.onClick);
+    n.append(document.createElement("br"), b);
+  }
   n.className = "notice" + (kind === "bad" ? " bad" : kind === "info" ? " info" : "");
   clearTimeout(notice.timer);
   notice.timer = setTimeout(() => { n.className = "notice hidden"; }, 12_000);
@@ -29,6 +39,8 @@ function notice(text, kind = "bad", extra = "") {
 
 function onError(code, path = "") {
   if (code === "FILE_GONE") notice(t("msgFileGone", path));
+  // Gửi sang điện thoại cần ứng dụng (hoặc bản mới hơn) → nút tải ứng dụng
+  else if (NEEDS_APP_CODES.includes(code)) notice(errorText(code), "bad", "", { key: "getApp", onClick: openInstaller });
   else notice(errorText(code));
 }
 
@@ -40,6 +52,23 @@ async function loadQueue() {
   renderQueue();
 }
 
+// ================= mã QR gửi sang điện thoại (2.3.0) =================
+
+let phonePanel = null;
+
+function showPhonePanel(o) {
+  phonePanel?.destroy();
+  const dlg = $("phoneDialog");
+  phonePanel = mountPhonePanel($("phoneBox"), { ...o, send, onBack: () => dlg.close() });
+  if (!dlg.open) dlg.showModal();
+}
+
+function onPhoneDialogClose() {
+  phonePanel?.destroy();
+  phonePanel = null;
+  $("phoneBox").textContent = "";
+}
+
 function renderQueue() {
   const box = $("queue");
   box.textContent = "";
@@ -47,6 +76,8 @@ function renderQueue() {
     box.append(renderJob(j, {
       send,
       onLog: openLog,
+      phone: true,
+      onShowQr: showPhonePanel,
       onError: (code) => onError(code, j.outputPath),
     }));
   }
@@ -94,15 +125,26 @@ function renderHistory() {
     const meta = el("div", "meta", `${result} · ${hostOf(h.pageUrl)} · ${when}`);
     meta.classList.add(h.result === "done" ? "ok" : h.result === "failed" ? "bad" : "muted");
     item.append(meta);
+    // Tải về điện thoại (spec 002): bản tạm đã xoá khi hết phiên, hoặc đã giữ lại
+    if (h.phoneSessionId && (h.phoneCleaned || h.phoneKept)) {
+      item.append(el("div", "meta phone", "📱 " + t(h.phoneKept ? "phoneKept" : "phoneSentDeleted")));
+    }
 
     const act = el("div", "actions");
-    if (h.result === "done") {
+    // tác vụ điện thoại gửi thẳng vào thư mục tạm của ứng dụng (không có downloadId): không có file để mở
+    const phoneOnly = h.phoneTemp && h.downloadId == null && h.engine !== "app";
+    if (h.result === "done" && !(h.phoneCleaned && !h.phoneKept) && !phoneOnly) {
       const open = async (msg) => {
         const r = await send(msg);
         if (r?.error) onError(r.error, h.outputPath);
       };
       act.append(btn("openVideo", () => open({ type: "file.open", jobId: h.jobId }), "small primary"));
       act.append(btn("jobReveal", () => open({ type: "file.reveal", jobId: h.jobId })));
+      act.append(btn("sendToPhone", async () => {
+        const r = await send({ type: "phone.send", jobId: h.jobId });
+        if (r?.error) onError(r.error, h.outputPath);
+        else showPhonePanel({ sessionId: r?.sessionId || "" });
+      }));
     }
     if (/^https?:/i.test(h.pageUrl || "")) act.append(btn("historyRedo", () => redo(h)));
     act.append(btn("historyRemove", async () => {
@@ -205,6 +247,7 @@ async function main() {
   renderAll();
   showPane(pane);
 
+  $("phoneDialog").addEventListener("close", onPhoneDialogClose);
   $("tabQueue").addEventListener("click", () => showPane("queue"));
   $("tabHistory").addEventListener("click", () => showPane("history"));
   let searchTimer = 0;

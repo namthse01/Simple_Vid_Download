@@ -181,6 +181,7 @@ public sealed class JobQueue
                 psi.ArgumentList.Add(a);
             if (cookie is not null) { psi.ArgumentList.Add("--cookies"); psi.ArgumentList.Add(cookie); }
             psi.ArgumentList.Add(req.Source.Url);
+            await NetCheck.ApplyAsync(psi);
             psi.Environment["PATH"] = AppPaths.EngineDir + ";" + Environment.GetEnvironmentVariable("PATH");
 
             using var p = Process.Start(psi);
@@ -280,12 +281,33 @@ public sealed class JobQueue
             }), null, 1000, 1000)
             : null;
 
+        // Tải về điện thoại (spec 002): phiên gửi mở ngay lúc bắt đầu chạy, mục Preparing; tải vào
+        // thư mục tạm của phiên. Đóng cửa sổ gửi giữa chừng = hủy tác vụ.
+        Phone.PhoneSession? phone = null;
+        void OnPhoneEnded(Phone.PhoneSession _) { try { cts.Cancel(); } catch (ObjectDisposedException) { } }
+        if (req.ToPhone && !req.Live)
+        {
+            try
+            {
+                phone = await OpenPhoneAsync(job, req);
+                phone.Ended += OnPhoneEnded;
+                pipe.Progress += (pct, _, _) => phone.SetProgress(req.JobId, pct is double p ? p / 100 : null);
+            }
+            catch (Exception ex)
+            {
+                Log?.Invoke($"lỗi mở phiên gửi {req.JobId}: {ex.GetType().Name}");
+                phone = null;
+            }
+        }
+
         PipelineResult result;
         string? cookiePath = null;
         try
         {
             cookiePath = CookieFile.Write(req.JobId, req.Session?.Cookies);
-            result = await pipe.RunAsync(BuildPipelineRequest(req, cookiePath), cts.Token);
+            var preq = BuildPipelineRequest(req, cookiePath);
+            if (phone is not null) preq = preq with { Folder = phone.EnsureTempDir(), ForPhone = true };
+            result = await pipe.RunAsync(preq, cts.Token);
         }
         catch (Exception ex)
         {
@@ -317,6 +339,31 @@ public sealed class JobQueue
         }, force: true);
         Log?.Invoke($"end {req.JobId}: {final} {result.ErrorCode}");
 
+        if (phone is not null)
+        {
+            phone.Ended -= OnPhoneEnded;
+            if (phone.State != Phone.SessionState.Ended)
+            {
+                var path = result.UpscaleOutcome == "upDone" && File.Exists(result.UpscaledPath)
+                    ? result.UpscaledPath : result.OutputPath;
+                if (final == JobState.Done && !string.IsNullOrEmpty(path))
+                {
+                    var bad = phone.SetReady(req.JobId, path);
+                    if (bad is not null) Log?.Invoke($"phiên gửi {phone.Id}: file của {req.JobId} không gửi được ({bad})");
+                }
+                else
+                {
+                    phone.SetFailed(req.JobId, final == JobState.Cancelled ? "CANCELLED" : result.ErrorCode ?? "DOWNLOAD_FAILED");
+                }
+            }
+            else if (phone.TempDir is { } dir)
+            {
+                // phiên đóng giữa lúc yt-dlp còn ghi → End() chưa xoá được thư mục; giờ tải đã dừng thì xoá
+                // (thư mục tạm của phiên chỉ chứa bản tạm của ứng dụng — file của tiện ích không nằm ở đây)
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }
+            }
+        }
+
         lock (_lock)
         {
             job.Running = false;
@@ -326,6 +373,48 @@ public sealed class JobQueue
         cts.Dispose();
         SaveJournal();
         Pump();
+    }
+
+    /// <summary>
+    /// Mở (hoặc dùng lại) phiên gửi của agent cho tác vụ toPhone: mục Preparing (Temp, Owner App,
+    /// Key = jobId). Giữ lại trên máy tính → file chuyển sang Folder của tác vụ, outputPath đổi theo.
+    /// </summary>
+    private async Task<Phone.PhoneSession> OpenPhoneAsync(Job job, JobRequest req)
+    {
+        var name = string.IsNullOrWhiteSpace(req.Title) ? "video" : req.Title;
+        void Fill(Phone.PhoneSession s)
+        {
+            if (s.Find(req.JobId) is { } old) s.Remove(old.Id);   // thử lại: mục cũ thay bằng mục mới
+            var it = s.AddPending(req.JobId, name, temp: true, Phone.ItemOwner.App);
+            lock (s.Sync) it.KeepFolder = string.IsNullOrWhiteSpace(req.Folder) ? null : req.Folder;
+        }
+
+        var session = Phone.PhoneHub.OpenSession(Phone.SessionOrigin.Agent);
+        if (session is not null) await Phone.PhoneHub.AddAsync(session, Fill);
+        else session = await Phone.PhoneHub.OpenAsync(Phone.SessionOrigin.Agent, Fill, window: false);
+
+        void OnKept(Phone.PhoneItem it)
+        {
+            if (it.Key != req.JobId) return;
+            string? path;
+            lock (session.Sync) path = it.Path;
+            if (string.IsNullOrEmpty(path)) return;
+            Update(job, s => s with { OutputPath = path, UpscaledPath = "" }, force: true);
+            JobSnapshot snap;
+            lock (_lock) snap = job.Snap;
+            RememberOutputs(snap);
+            SaveJournal();
+        }
+        void OnEnded(Phone.PhoneSession s)
+        {
+            s.ItemKept -= OnKept;
+            s.Ended -= OnEnded;
+        }
+        session.ItemKept += OnKept;
+        session.Ended += OnEnded;
+
+        Update(job, s => s with { PhoneSessionId = session.Id }, force: true);
+        return session;
     }
 
     private static PipelineRequest BuildPipelineRequest(JobRequest req, string? cookiePath)

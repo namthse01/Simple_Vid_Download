@@ -157,3 +157,21 @@ kbd, code {
   padding: 1px 5px;
 }
 .pre { white-space: pre-line; }
+
+/* khung mã QR gửi sang điện thoại (shared/phone-panel.js) */
+.phone-panel h3 { margin: 2px 0 6px; }
+.phone-panel .qr { display: flex; justify-content: center; margin-top: 4px; }
+.phone-panel .qr svg { width: 220px; height: 220px; border-radius: 6px; }
+.phone-panel .notice { margin: 8px 0; }
+.pq-items { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.pq-item { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding: 5px 8px;
+  background: var(--field); border-radius: 6px; }
+.pq-head { display: flex; gap: 8px; justify-content: space-between; }
+.pq-keep { align-self: flex-start; }
+.pq-note { word-break: break-all; }
+.pq-item .pq-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pq-item .pq-st { flex: none; color: var(--muted); }
+.pq-item.ok .pq-st { color: var(--go); }
+.pq-item.bad .pq-st { color: var(--bad); }
+.pq-actions { gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.phone-panel .center { text-align: center; justify-content: center; }

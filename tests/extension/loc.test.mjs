@@ -69,7 +69,7 @@ test("khoá chép từ Loc.cs giữ nguyên văn", () => {
     "upFail", "upSkip", "cancelled", "doneNamed", "failed", "merging", "dlVideo", "dlAudio", "mergeAv",
     "mergeFail", "fragOnly", "rescueTitle", "rescueBody", "rescueTitle3", "rescueBody3", "msgFileGone",
     "msgNoLink", "capAdBlock", "openVideo", "openFolder", "update", "updateTip", "updating",
-    "embedBusy", "embedFail",
+    "embedBusy", "embedFail", "sendToPhone", "sendToPhoneTip", "downloadToPhone", "downloadToPhoneTip",
   ];
   for (const k of copied) {
     assert.ok(fromCs[k], `Loc.cs không còn khoá ${k}`);

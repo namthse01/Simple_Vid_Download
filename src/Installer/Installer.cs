@@ -19,7 +19,7 @@ public static class Installer
 {
     public const string AppName = "DCDownload";
     public const string DisplayName = "DCDownload — DragonCloud Download";
-    public const string Version = "2.2.0";
+    public const string Version = "2.3.0";
     private const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DCDownload";
 
     public static string DefaultDir => Path.Combine(

@@ -32,3 +32,5 @@ dialog h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: n
   white-space: pre-wrap;
   word-break: break-all;
 }
+#phoneDialog { width: 360px; height: auto; max-height: 92vh; overflow-y: auto; }
+#phoneDialog[open] { display: block; }

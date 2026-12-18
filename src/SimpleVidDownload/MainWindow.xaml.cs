@@ -8,6 +8,8 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using SimpleVidDownload.Services;
 using SimpleVidDownload.Services.Jobs;
+using SimpleVidDownload.Services.Phone;
+using SimpleVidDownload.Services.Companion;
 
 namespace SimpleVidDownload;
 
@@ -188,6 +190,11 @@ public partial class MainWindow : Window
         BtnRescue.Content = Loc.T("rescueBtn");
         BtnOpenVideo.Content = Loc.T("openVideo");
         BtnOpenVideo.ToolTip = Loc.T("openVideoTip");
+        BtnSendPhone.Content = Loc.T("sendToPhone");
+        BtnSendPhone.ToolTip = Loc.T("sendToPhoneTip");
+        BtnDownloadPhone.Content = Loc.T("downloadToPhone");
+        BtnDownloadPhone.ToolTip = Loc.T("downloadToPhoneTip");
+        PhoneHub.ApplyTexts();
 
         LblLogHeader.Text = Loc.T("logHeader");
         BtnLog.Content = Loc.T("logOpen");
@@ -255,6 +262,7 @@ public partial class MainWindow : Window
         BtnDownload.Background = busy ? BadBrush : GoBrush;
         BtnCapture.IsEnabled = !busy;
         BtnUpdate.IsEnabled = !busy;
+        BtnDownloadPhone.IsEnabled = !busy;
     }
 
     // ================= các nút =================
@@ -306,6 +314,30 @@ public partial class MainWindow : Window
 
         // UseShellExecute = mở bằng trình phát mặc định của máy
         Process.Start(new ProcessStartInfo(_lastSavedPath) { UseShellExecute = true });
+    }
+
+    /// <summary>📱 Gửi sang điện thoại: file vừa tải → cửa sổ gửi (đã mở thì thêm vào phiên đó).</summary>
+    private async void BtnSendPhone_Click(object sender, RoutedEventArgs e)
+    {
+        var path = _lastSavedPath;
+        if (string.IsNullOrEmpty(path)) return;
+        if (!File.Exists(path))
+        {
+            BtnOpenVideo.IsEnabled = false;
+            MessageBox.Show(string.Format(Loc.T("msgFileGone"), path),
+                Loc.T("appName"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        void Fill(PhoneSession s)
+        {
+            var skipped = SendWindow.AddFiles(s, [path]);
+            if (skipped.Count > 0) s.Notice = Loc.T("sndSkipped", string.Join(", ", skipped));
+        }
+
+        var open = PhoneHub.OpenSession(SessionOrigin.App);
+        if (open is not null) await PhoneHub.AddAsync(open, Fill);
+        else await PhoneHub.OpenAsync(SessionOrigin.App, Fill);
     }
 
     private void BtnLog_Click(object sender, RoutedEventArgs e)
@@ -497,6 +529,21 @@ public partial class MainWindow : Window
             return;
         }
 
+        await StartDownloadAsync(toPhone: false);
+    }
+
+    /// <summary>
+    /// 📱 Tải về điện thoại (US2): mã QR hiện ngay, video tải vào thư mục tạm của phiên (ưu tiên
+    /// H.264/AAC), tải xong thì điện thoại lấy được. Hủy vẫn bằng nút TẢI XUỐNG (đang là nút Hủy).
+    /// </summary>
+    private async void BtnDownloadPhone_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pipelineCts is not null || _runner is { IsRunning: true }) return;
+        await StartDownloadAsync(toPhone: true);
+    }
+
+    private async Task StartDownloadAsync(bool toPhone)
+    {
         var url = TxtUrl.Text.Trim();
         if (string.IsNullOrEmpty(url) || !url.StartsWith("http"))
         {
@@ -560,11 +607,37 @@ public partial class MainWindow : Window
             UpscaleTarget = upscaleTarget,
         };
 
-        await RunPipelineAsync(req, url);
+        if (!toPhone)
+        {
+            await RunPipelineAsync(req, url);
+            return;
+        }
+
+        // mục "đang chuẩn bị" + mã QR hiện ngay (FR-027); đang có cửa sổ gửi thì thêm vào đó
+        var key = "dl-" + Guid.NewGuid().ToString("N")[..10];
+        var pendingName = !string.IsNullOrWhiteSpace(req.TitleForFile) ? req.TitleForFile! : HostOf(url);
+        if (req.Playlist) pendingName = "▤ " + pendingName;   // playlist: mỗi video xong thành một mục riêng
+        void Fill(PhoneSession s)
+        {
+            var it = s.AddPending(key, pendingName, temp: true, ItemOwner.App);
+            lock (s.Sync) it.KeepFolder = folder;   // Giữ lại → thư mục ở ô Lưu vào
+        }
+        var session = PhoneHub.OpenSession(SessionOrigin.App);
+        if (session is not null) await PhoneHub.AddAsync(session, Fill);
+        else session = await PhoneHub.OpenAsync(SessionOrigin.App, Fill);
+
+        req = req with { Folder = session.EnsureTempDir(), ForPhone = true };
+        await RunPipelineAsync(req, url, session, key);
+    }
+
+    private static string HostOf(string url)
+    {
+        try { return new Uri(url).Host; } catch { return "video"; }
     }
 
     /// <summary>Chạy DownloadPipeline (dùng chung với agent của tiện ích), cập nhật giao diện theo sự kiện.</summary>
-    private async Task RunPipelineAsync(PipelineRequest req, string url)
+    /// <param name="phone">Tải về điện thoại: phiên gửi nhận tiến độ và file kết quả (mục <paramref name="phoneKey"/>).</param>
+    private async Task RunPipelineAsync(PipelineRequest req, string url, PhoneSession? phone = null, string? phoneKey = null)
     {
         _log.Clear();
         TxtLog.Text = "";
@@ -587,6 +660,29 @@ public partial class MainWindow : Window
         pipe.Stage += (code, args) => Dispatcher.Invoke(() => OnStage(code, args));
         pipe.Progress += (pct, _, eta) => Dispatcher.Invoke(() => OnProgress(pct, eta));
 
+        // Tải về điện thoại: tiến độ sang trang điện thoại; người dùng đóng cửa sổ gửi = hủy luôn
+        // (thư mục tạm của phiên đã bị xoá, tải tiếp cũng chẳng để làm gì)
+        bool phoneEnded = false;
+        void OnPhoneEnded(PhoneSession _) => Dispatcher.BeginInvoke(() =>
+        {
+            phoneEnded = true;
+            try { if (!cts.IsCancellationRequested) cts.Cancel(); } catch (ObjectDisposedException) { }
+        });
+        System.Windows.Threading.DispatcherTimer? playlistScan = null;
+        int playlistAdded = 0;
+        if (phone is not null && phoneKey is not null)
+        {
+            pipe.Progress += (pct, _, _) => phone.SetProgress(phoneKey, pct is double p ? p / 100 : null);
+            phone.Ended += OnPhoneEnded;
+            if (req.Playlist)
+            {
+                // playlist (T048): video nào xong là điện thoại lấy được ngay, khỏi chờ cả danh sách
+                playlistScan = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                playlistScan.Tick += (_, _) => playlistAdded += ScanPhoneFolder(phone, phoneKey);
+                playlistScan.Start();
+            }
+        }
+
         PipelineResult r;
         try
         {
@@ -595,10 +691,13 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             SetStatus(Loc.T("cantRun") + ex.Message);
+            if (phone is not null && phoneKey is not null) phone.SetFailed(phoneKey, ErrorCodes.DownloadFailed);
             return;
         }
         finally
         {
+            playlistScan?.Stop();
+            if (phone is not null) phone.Ended -= OnPhoneEnded;
             _pipelineCts = null;
             cts.Dispose();
             _upscaling = false;
@@ -607,6 +706,84 @@ public partial class MainWindow : Window
         }
 
         ShowResult(r, url);
+        if (phone is not null && phoneKey is not null)
+        {
+            if (req.Playlist && !phoneEnded && phone.State != SessionState.Ended)
+            {
+                playlistAdded += ScanPhoneFolder(phone, phoneKey);
+                if (playlistAdded > 0)
+                {
+                    phone.Remove(phoneKey);   // mục "▤ playlist" đã thành các mục riêng
+                    _lastSavedPath = "";
+                    BtnOpenVideo.IsEnabled = false;
+                    return;
+                }
+            }
+            FinishPhone(r, phone, phoneKey, phoneEnded);
+        }
+    }
+
+    /// <summary>File đang ghi dở của yt-dlp / ffmpeg (chưa phải video hoàn chỉnh).</summary>
+    private static readonly System.Text.RegularExpressions.Regex PartialName = new(
+        @"\.(f\d+|temp|part|hinh|tieng)\.|\.part$|\.ytdl$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Tải playlist về điện thoại: video mới xong trong thư mục tạm của phiên → mục Ready (bản tạm,
+    /// Giữ lại thì về thư mục ở ô Lưu vào). Trả số mục vừa thêm.
+    /// </summary>
+    private static int ScanPhoneFolder(PhoneSession phone, string key)
+    {
+        var dir = phone.TempDir;
+        if (dir is null || phone.State == SessionState.Ended || !Directory.Exists(dir)) return 0;
+        string? keep;
+        lock (phone.Sync) keep = phone.Items.FirstOrDefault(i => i.Key == key)?.KeepFolder;
+        int n = 0;
+        foreach (var f in Directory.EnumerateFiles(dir))
+        {
+            var name = Path.GetFileName(f);
+            if (!PhoneSession.MediaExtensions.Contains(Path.GetExtension(f))) continue;
+            if (PartialName.IsMatch(name) || name.EndsWith(" (điện thoại).mp4", StringComparison.OrdinalIgnoreCase)) continue;
+            lock (phone.Sync)
+                if (phone.Items.Any(i => string.Equals(i.Path, f, StringComparison.OrdinalIgnoreCase))) continue;
+            try
+            {
+                var it = phone.AddFile(f, null, temp: true, ItemOwner.App);
+                lock (phone.Sync) it.KeepFolder = keep;
+                n++;
+            }
+            catch { /* file đang bị khoá / vừa đổi tên — lần quét sau */ }
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Kết quả của lần Tải về điện thoại → mục trong phiên gửi. File nằm trong thư mục tạm của phiên
+    /// (tự xoá khi đóng) nên nút Mở video / Gửi sang điện thoại không trỏ vào nó.
+    /// </summary>
+    private void FinishPhone(PipelineResult r, PhoneSession phone, string key, bool ended)
+    {
+        _lastSavedPath = "";
+        BtnOpenVideo.IsEnabled = false;
+
+        if (ended || phone.State == SessionState.Ended)
+        {
+            // phiên đã đóng giữa chừng: dọn phần vừa tải vào thư mục tạm cũ
+            var dir = phone.TempDir;
+            if (dir is not null) try { Directory.Delete(dir, recursive: true); } catch { }
+            return;
+        }
+
+        if (r.Success)
+        {
+            var path = r.UpscaleOutcome == "upDone" && File.Exists(r.UpscaledPath) ? r.UpscaledPath : r.OutputPath;
+            if (string.IsNullOrEmpty(path)) { phone.SetFailed(key, ErrorCodes.DownloadFailed); return; }
+            var bad = phone.SetReady(key, path);
+            if (bad is not null) PhoneHub.Log($"phiên {phone.Id}: file tải về không gửi được ({bad})");
+            SetStatus(Loc.T("doneNamed") + Path.GetFileName(path) + "  →  📱");
+            return;
+        }
+        phone.SetFailed(key, r.Cancelled ? ErrorCodes.Cancelled : r.ErrorCode ?? ErrorCodes.DownloadFailed);
     }
 
     private void OnStage(string code, object[] args)

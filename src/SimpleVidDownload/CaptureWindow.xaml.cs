@@ -220,7 +220,9 @@ public partial class CaptureWindow : Window
     private static CapturedLink Make(string kind, string url, CoreWebView2HttpRequestHeaders headers)
     {
         var (referer, cookie, ua) = WebViewHeaders.Triple(headers);
-        if (kind == MediaSniffer.MP4 && MediaSniffer.LooksLikeAudio(url)) kind = MediaSniffer.AUDIO;
+        // khúc tiếng của YouTube gom chung dòng với hình (StreamKey) — không gắn AUDIO
+        if (kind == MediaSniffer.MP4 && !MediaSniffer.IsPageOnlyStream(url) && MediaSniffer.LooksLikeAudio(url))
+            kind = MediaSniffer.AUDIO;
         return new CapturedLink(kind, url, referer, cookie, ua, MediaSniffer.QualityNote(url));
     }
 
@@ -232,7 +234,8 @@ public partial class CaptureWindow : Window
         {
             bool substantial = countActivity && MediaSniffer.IsSubstantial(range);
 
-            if (_byUrl.TryGetValue(link.Url, out var known))
+            var key = MediaSniffer.StreamKey(link.Url);
+            if (_byUrl.TryGetValue(key, out var known))
             {
                 if (!countActivity) return;
                 known.Touch(Math.Max(0, range), substantial);
@@ -241,7 +244,7 @@ public partial class CaptureWindow : Window
             else
             {
                 link.Touch(Math.Max(0, range), substantial);
-                _byUrl[link.Url] = link;
+                _byUrl[key] = link;
                 _links.Add(link);
                 UpdateCounts();
             }

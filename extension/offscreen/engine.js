@@ -251,9 +251,9 @@ export async function runHls(job, ctl) {
   let audioUrl = "";
   if (isMaster(text)) {
     const master = parseMaster(text, mediaUrl);
-    const v = pickVariant(master.variants, job.maxHeight);
+    const v = pickVariant(master.variants, job.maxHeight, { compat: !!job.toPhone });
     if (!v) throw new EngineError("NOT_MEDIA", "playlist không có chất lượng nào");
-    ctl.log(`chọn ${v.height ? v.height + "p" : "?"} · ${Math.round(v.bandwidth / 1000)} kbps (${master.variants.length} chất lượng)`);
+    ctl.log(`chọn ${v.height ? v.height + "p" : "?"} · ${v.codecs || "?"} · ${Math.round(v.bandwidth / 1000)} kbps (${master.variants.length} chất lượng)`);
     ctl.progress({ actualHeight: v.height || 0 });
     mediaUrl = v.url;
     audioUrl = pickAudio(master, v)?.url || "";
@@ -288,6 +288,18 @@ export async function runHls(job, ctl) {
   const decryptor = new Decryptor(signal);
   ctl.log(`${media.segments.length} mảnh · ${Math.round(media.totalDuration)} s · ${segmentsAreFmp4(media) ? "fMP4" : "MPEG-TS"}${media.segments[0]?.key ? " · AES-128" : ""}`);
 
+  if (!audioMedia && job.toPhone && !segmentsAreFmp4(media)) {
+    // Cho điện thoại: nối thẳng các mảnh TS, ffmpeg của ứng dụng chuyển sang MP4. mux.js chỉ đọc hình
+    // H.264 (HEVC → file chỉ có tiếng) và chỉ giữ init đầu (chỗ ngắt mạch đổi độ phân giải → mất hình).
+    ctl.log("cho điện thoại: giữ nguyên MPEG-TS, ứng dụng chuyển sang MP4");
+    const parts = [];
+    await forEachSegment(media.segments, {
+      fetchOne: async (seg) => decryptor.decrypt(seg, await fetchRetry(seg.url, { signal, range: seg.byteRange, onBytes: (n) => meter.add(n) })),
+      consume: async (data) => { parts.push(new Blob([stripTsPrefix(data)])); onSegment(); },
+    });
+    if (!parts.length) throw new EngineError("DOWNLOAD_FAILED", "không có mảnh nào");
+    return new Blob(parts, { type: "video/mp2t" });
+  }
   if (!audioMedia) {
     const out = await downloadMedia(media, { signal, meter, decryptor, onSegment });
     if (out.empty) throw new EngineError("DOWNLOAD_FAILED", "không có mảnh nào");
@@ -477,7 +489,7 @@ export async function runDash(job, ctl) {
     throw new EngineError("NOT_MEDIA", "không đọc được manifest DASH: " + (e?.message || e));
   }
   if (mpd.live) throw new EngineError("UNSUPPORTED_FORMAT", "DASH trực tiếp (live) chưa hỗ trợ");
-  const { video, audio, reason } = pickDash(mpd, job.maxHeight);
+  const { video, audio, reason } = pickDash(mpd, job.maxHeight, { compat: !!job.toPhone });
   if (!video) {
     if (reason === "drm") throw new EngineError("DRM", "luồng DASH có ContentProtection");
     if (reason === "webm") throw new EngineError("UNSUPPORTED_FORMAT", "DASH chỉ có WebM");

@@ -145,6 +145,9 @@
       <Button x:Name="BtnDownload" Content="⬇   TẢI XUỐNG"
               Style="{StaticResource BtnBase}" Background="{StaticResource Go}"
               FontSize="12.5" Padding="16,6" Margin="0,0,7,0" Click="BtnDownload_Click"/>
+      <Button x:Name="BtnDownloadPhone" Content="📱  Tải về điện thoại"
+              Style="{StaticResource BtnBase}" FontSize="12" Padding="13,6" Margin="0,0,7,0"
+              Click="BtnDownloadPhone_Click"/>
       <Button x:Name="BtnCapture" Content="🌐  Bắt video từ web"
               Style="{StaticResource BtnBase}" Background="{StaticResource Warn}"
               FontSize="12" Padding="13,6" Click="BtnCapture_Click"
@@ -192,9 +195,15 @@
                      TextTrimming="CharacterEllipsis" Margin="0,0,12,0"
                      Foreground="{StaticResource Muted}"
                      Text="Sẵn sàng — dán link rồi bấm TẢI XUỐNG (hoặc Enter)."/>
-          <Button x:Name="BtnOpenVideo" Grid.Column="1" Content="▶  Mở video"
-                  Style="{StaticResource BtnBase}" Padding="12,5" FontSize="11.5"
-                  IsEnabled="False" Click="BtnOpenVideo_Click"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal">
+            <!-- bật/tắt theo nút Mở video: cùng trỏ vào file vừa tải -->
+            <Button x:Name="BtnSendPhone" Content="📱  Gửi sang điện thoại"
+                    Style="{StaticResource BtnBase}" Padding="12,5" FontSize="11.5" Margin="0,0,6,0"
+                    IsEnabled="{Binding IsEnabled, ElementName=BtnOpenVideo}" Click="BtnSendPhone_Click"/>
+            <Button x:Name="BtnOpenVideo" Content="▶  Mở video"
+                    Style="{StaticResource BtnBase}" Padding="12,5" FontSize="11.5"
+                    IsEnabled="False" Click="BtnOpenVideo_Click"/>
+          </StackPanel>
         </Grid>
       </Grid>
     </Border>

@@ -2,9 +2,11 @@
 // Không tự hỏi định kỳ — vẽ lại khi service worker phát ui.changed.
 
 import { t, applyDataT, getLanguage, onLanguageChanged, errorText } from "../shared/loc.js";
-import { isFinal } from "../shared/protocol.js";
+import { isFinal, NEEDS_APP_CODES } from "../shared/protocol.js";
 import { renderJob, send, QUALITY_KEYS, openInstaller } from "../shared/job-view.js";
 import { getSettings, updateSettings, onSettingsChanged } from "../background/settings.js";
+import { qrSvg } from "../shared/phone.js";
+import { mountPhonePanel } from "../shared/phone-panel.js";
 
 const $ = (id) => document.getElementById(id);
 const RECENT_MS = 30 * 60_000;      // tác vụ đã xong của tab còn hiện trong popup 30 phút
@@ -15,6 +17,7 @@ let settings = null;
 let tabJobs = [];
 let busy = false;
 let lastError = null;
+let lastErrorPhone = false;  // lỗi vừa rồi là của nút Tải về điện thoại
 let appOk = null;          // trang YouTube: máy có ứng dụng DCDownload không (null = chưa hỏi)
 
 // ================= vẽ =================
@@ -91,13 +94,35 @@ function renderControls() {
   const ytOnly = !chosen && !!tabView?.youtubeId;
   const noApp = isYoutubeContext() && appOk === false;
   btn.disabled = busy || drm || noApp || (!ytOnly && (!chosen || !chosen.supported));
+  // Tải về điện thoại (spec 002): cần ứng dụng; livestream thì không
+  const phoneBtn = $("downloadPhone");
+  phoneBtn.disabled = busy || drm || !!tabView?.live || (!ytOnly && (!chosen || !chosen.supported));
+  phoneBtn.title = t("downloadToPhoneTip");
+  renderPhoneLink(chosen);
 
   if (drm) showNotice(t("errDrm"), "bad");
+  else if (lastError && lastErrorPhone && NEEDS_APP_CODES.includes(lastError)) {
+    // không có ứng dụng: link gốc MP4 vẫn mở thẳng trên điện thoại được (cần Internet)
+    const actions = [{ key: "getApp", onClick: openInstaller }];
+    if (chosen?.phoneLink?.ok) actions.push({ key: "openOnPhone", onClick: () => openOnPhone(chosen), plain: true });
+    showNotice(t("phoneNeedsAppBox"), "warn", errorText(lastError), actions);
+  }
   else if (noApp) showNotice(t("popYoutubeNeedsApp"), "warn", "", { key: "getApp", onClick: openInstaller });
   else if (lastError) showError(lastError);
   else if (chosen && !chosen.supported) showNotice(t(chosen.why), "warn");
   else if (ytOnly) showNotice(t("popYoutubeReady"), "info");
   else hideNotice();
+}
+
+/** Liên kết "Mở trên điện thoại" (spec 002, FR-031): ẩn khi chưa chọn luồng, mờ + lý do khi không mở được. */
+function renderPhoneLink(chosen) {
+  const a = $("openOnPhone");
+  const pl = chosen?.phoneLink;
+  a.classList.toggle("hidden", !pl || !!tabView?.drm);
+  if (!pl) return;
+  a.classList.toggle("off", !pl.ok);
+  a.setAttribute("aria-disabled", String(!pl.ok));
+  a.title = pl.ok ? "" : t(pl.why);
 }
 
 function renderJobs() {
@@ -107,7 +132,10 @@ function renderJobs() {
   const mine = tabJobs.filter((j) => !isFinal(j.state) || now - (j.finishedAt || 0) < RECENT_MS).slice(0, 5);
   $("jobsBox").classList.toggle("hidden", mine.length === 0);
   for (const j of mine) {
-    box.append(renderJob(j, { send, compact: true, onError: (code) => { lastError = code; renderControls(); } }));
+    box.append(renderJob(j, {
+      send, compact: true, phone: true, onShowQr: showPhonePanel,
+      onError: (code) => { lastError = code; lastErrorPhone = true; renderControls(); },
+    }));
   }
 }
 
@@ -119,13 +147,15 @@ function showNotice(text, kind = "warn", extra = "", action = null) {
     p.textContent = extra;
     n.append(p);
   }
-  if (action) {
+  const actions = !action ? [] : Array.isArray(action) ? action : [action];
+  if (actions.length) n.append(document.createElement("br"));
+  for (const a of actions) {
     const b = document.createElement("button");
-    b.className = "small primary";
-    b.textContent = t(action.key);
+    b.className = a.plain ? "small" : "small primary";
+    b.textContent = t(a.key);
     b.style.marginTop = "8px";
-    b.addEventListener("click", action.onClick);
-    n.append(document.createElement("br"), b);
+    b.addEventListener("click", a.onClick);
+    n.append(b);
   }
   n.className = "notice" + (kind === "bad" ? " bad" : kind === "info" ? " info" : "");
 }
@@ -160,8 +190,7 @@ function renderAll() {
 /** Trang video YouTube, hoặc luồng đang chọn là googlevideo (YouTube nhúng) → cần ứng dụng. */
 function isYoutubeContext() {
   if (tabView?.youtubeId) return true;
-  const host = chosenStream()?.host || "";
-  return host === "googlevideo.com" || host.endsWith(".googlevideo.com");
+  return !!chosenStream()?.youtube;
 }
 
 async function loadTab() {
@@ -183,19 +212,72 @@ async function loadJobs() {
 
 // ================= hành động =================
 
-async function doDownload() {
+async function doDownload(toPhone = false) {
   const chosen = chosenStream();
   if (!chosen && !tabView?.youtubeId) return;
   busy = true;
   lastError = null;
+  lastErrorPhone = toPhone;
   renderControls();
   const r = await send({
     type: "download.stream", tabId, streamId: chosen?.id || null, quality: Number($("quality").value),
+    ...(toPhone ? { toPhone: true } : {}),
   });
   busy = false;
   if (r?.error) lastError = r.error;
   renderControls();
   await loadJobs();
+  // ứng dụng chạy ngầm: mã QR hiện ngay trong popup, không mở cửa sổ nào
+  if (toPhone && r?.jobId) showPhonePanel({ jobId: r.jobId });
+}
+
+let phonePanel = null;
+
+/** Khung mã QR của phiên gửi (tác vụ "Tải về điện thoại" hoặc file vừa "Gửi sang điện thoại"). */
+function showPhonePanel(o) {
+  closeQr();
+  phonePanel?.destroy();
+  document.body.classList.add("qr-mode");
+  const box = $("phoneBox");
+  box.classList.remove("hidden");
+  phonePanel = mountPhonePanel(box, { ...o, send, onBack: hidePhonePanel });
+}
+
+function hidePhonePanel() {
+  phonePanel?.destroy();
+  phonePanel = null;
+  const box = $("phoneBox");
+  box.classList.add("hidden");
+  box.textContent = "";
+  document.body.classList.remove("qr-mode");
+  loadJobs();
+}
+
+/** Hỏi worker link gốc (đã dò không Referer / cookie) rồi vẽ mã QR. Link không lưu ở đâu cả. */
+async function openOnPhone(stream) {
+  if (!stream?.phoneLink?.ok || busy) return;
+  busy = true;
+  renderControls();
+  const r = await send({ type: "phone.link", tabId, streamId: stream.id });
+  busy = false;
+  if (r?.url) {
+    // chuỗi SVG do qrSvg dựng (chỉ có số + toạ độ), không chứa chữ của trang
+    $("qr").innerHTML = qrSvg(r.url);
+    document.body.classList.add("qr-mode");
+    $("qrBox").classList.remove("hidden");
+  } else {
+    lastError = null;
+    renderControls();
+    showNotice(t(r?.why || "phNaStream"), "warn");
+    return;
+  }
+  renderControls();
+}
+
+function closeQr() {
+  $("qrBox").classList.add("hidden");
+  $("qr").textContent = "";
+  document.body.classList.remove("qr-mode");
 }
 
 function openPage(path) {
@@ -214,7 +296,10 @@ async function main() {
 
   await Promise.all([loadTab(), loadJobs()]);
 
-  $("download").addEventListener("click", doDownload);
+  $("download").addEventListener("click", () => doDownload(false));
+  $("downloadPhone").addEventListener("click", () => doDownload(true));
+  $("openOnPhone").addEventListener("click", (e) => { e.preventDefault(); openOnPhone(chosenStream()); });
+  $("qrBack").addEventListener("click", closeQr);
   $("openJobs").addEventListener("click", () => openPage("jobs/jobs.html"));
   $("openOptions").addEventListener("click", () => openPage("options/options.html"));
   $("quality").addEventListener("change", () => {

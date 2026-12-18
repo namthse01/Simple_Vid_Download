@@ -105,6 +105,12 @@ export async function revoke(blobUrl) {
   if (blobUrl && await hasDocument()) await toDocument({ type: "engine.revoke", blobUrl }).catch(() => {});
 }
 
+/** Gửi Blob vào phiên gửi sang điện thoại của ứng dụng (PUT 127.0.0.1). → {ok, status} */
+export async function upload(blobUrl, url) {
+  if (!(await hasDocument())) return { ok: false, status: 0 };
+  try { return await toDocument({ type: "engine.upload", blobUrl, url }); } catch { return { ok: false, status: 0 }; }
+}
+
 /** Các tác vụ offscreen còn đang chạy; null nếu không có offscreen document (trình duyệt vừa mở lại). */
 export async function activeJobs() {
   if (!(await hasDocument())) return null;

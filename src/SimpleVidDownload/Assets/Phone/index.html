@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>DCDownload</title>
+<!--DCD-->
+<style>
+  /* Trang cho điện thoại: một file, không tài nguyên ngoài (FR-002). Tối/sáng theo máy. */
+  :root {
+    --bg: #1e1e2e; --card: #252537; --field: #313244; --line: #45475a;
+    --text: #cdd6f4; --muted: #9399b2; --accent: #89b4fa; --go: #a6e3a1;
+    --warn: #f9e2af; --bad: #f38ba8; --ink: #11111b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #eff1f5; --card: #ffffff; --field: #e6e9ef; --line: #ccd0da;
+      --text: #1e2030; --muted: #5c5f77; --accent: #1e66f5; --go: #40a02b;
+      --warn: #df8e1d; --bad: #d20f39; --ink: #ffffff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; padding: 16px 14px calc(24px + env(safe-area-inset-bottom));
+    background: var(--bg); color: var(--text);
+    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  h1 { font-size: 21px; margin: 0 0 2px; }
+  .muted { color: var(--muted); font-size: 15px; }
+  .box {
+    background: var(--card); border-radius: 14px; padding: 12px 14px; margin: 12px 0;
+    border: 1px solid var(--line);
+  }
+  .box.warn { border-color: var(--warn); }
+  .box.bad { border-color: var(--bad); }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 48px; padding: 10px 16px; border: 0; border-radius: 12px;
+    background: var(--accent); color: var(--ink); font: inherit; font-weight: 600;
+    text-decoration: none; width: 100%; cursor: pointer;
+  }
+  .btn.go { background: var(--go); }
+  .btn.ghost { background: var(--field); color: var(--text); }
+  .item { padding: 0; overflow: hidden; }
+  .item .media { position: relative; background: #000; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; }
+  .item .media img, .item .media video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .item .media .play {
+    position: absolute; width: 64px; height: 64px; border-radius: 50%; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center; color: #fff; font-size: 28px; pointer-events: none;
+  }
+  .item .media .noimg { color: #888; font-size: 44px; }
+  .item .body { padding: 12px 14px 14px; }
+  .item .name { font-weight: 600; word-break: break-word; }
+  .item .meta { color: var(--muted); font-size: 15px; margin: 2px 0 10px; }
+  .item .warnline { color: var(--warn); font-size: 15px; margin: 0 0 10px; }
+  .item .badline { color: var(--bad); font-size: 15px; }
+  .item .okline { color: var(--go); font-weight: 600; margin-top: 8px; text-align: center; }
+  .bar { height: 10px; border-radius: 5px; background: var(--field); overflow: hidden; margin: 6px 0 4px; }
+  .bar > span { display: block; height: 100%; background: var(--go); width: 0; transition: width .4s; }
+  .hidden { display: none !important; }
+  #offline { position: sticky; top: 0; background: var(--warn); color: #11111b; border-radius: 10px; padding: 8px 12px; font-size: 15px; z-index: 5; }
+  #ended { text-align: center; padding: 28px 16px; font-size: 19px; }
+</style>
+</head>
+<body>
+  <div id="offline" class="hidden"></div>
+  <header>
+    <h1 id="title">DCDownload</h1>
+    <div id="total" class="muted"></div>
+  </header>
+
+  <div id="iosHelp" class="box hidden"></div>
+
+  <div id="allBox" class="hidden">
+    <button id="all" class="btn go" type="button"></button>
+    <p id="allHint" class="muted" style="margin:6px 2px 0"></p>
+  </div>
+
+  <main id="items"></main>
+  <div id="empty" class="muted hidden" style="text-align:center;padding:24px"></div>
+  <div id="ended" class="box hidden"></div>
+
+<script>
+(function () {
+  "use strict";
+  var D = window.DCD || { lang: "vi", text: {} };
+  document.documentElement.lang = D.lang || "vi";
+
+  function T(key) {
+    var s = D.text[key] || key;
+    var args = Array.prototype.slice.call(arguments, 1);
+    return s.replace(/\{(\d+)\}/g, function (m, i) { return args[i] !== undefined ? String(args[i]) : m; });
+  }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function fmtBytes(n) {
+    if (!(n > 0)) return "";
+    var u = ["B", "KB", "MB", "GB"], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return n.toFixed(i >= 2 ? 1 : 0) + " " + u[i];
+  }
+
+  // iPadOS Safari giả làm Mac → nhận iPad bằng màn hình cảm ứng
+  var ua = navigator.userAgent || "";
+  var localIos = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+
+  var state = null;
+  var misses = 0;         // 404 liên tiếp
+  var fails = 0;          // lỗi kết nối liên tiếp
+  var stopped = false;
+  var rows = {};          // itemId -> phần tử, giữ nguyên để video xem thử không bị dựng lại
+
+  function platform() {
+    if (localIos) return "ios";
+    return (state && state.you && state.you.platform) || "other";
+  }
+
+  function fileUrl(it) { return "f/" + encodeURIComponent(it.id) + "/" + encodeURIComponent(it.name); }
+
+  function makeRow(it) {
+    var box = el("section", "box item");
+    var media = el("div", "media");
+    box.appendChild(media);
+    var body = el("div", "body");
+    body.appendChild(el("div", "name"));
+    body.appendChild(el("div", "meta"));
+    body.appendChild(el("div", "warnline hidden"));
+    var bar = el("div", "bar hidden");
+    bar.appendChild(el("span"));
+    body.appendChild(bar);
+    body.appendChild(el("div", "muted progtext hidden"));
+    var a = el("a", "btn hidden");
+    a.setAttribute("download", "");
+    body.appendChild(a);
+    body.appendChild(el("div", "okline hidden"));
+    body.appendChild(el("div", "badline hidden"));
+    box.appendChild(body);
+    box._media = media;
+    box._parts = {
+      name: body.children[0], meta: body.children[1], warn: body.children[2], bar: bar,
+      fill: bar.firstChild, prog: body.children[4], link: a, ok: body.children[6], bad: body.children[7]
+    };
+    box._preview = false;
+    box._thumb = null;
+    return box;
+  }
+
+  function renderMedia(box, it) {
+    if (box._preview) return;
+    var want = it.state === "ready" ? (it.thumb ? "thumb" : "plain") : "none";
+    if (box._thumb === want) return;
+    box._thumb = want;
+    var m = box._media;
+    m.textContent = "";
+    if (want === "thumb") {
+      var img = el("img");
+      img.alt = "";
+      img.src = "thumb/" + encodeURIComponent(it.id) + ".jpg";
+      m.appendChild(img);
+    } else {
+      m.appendChild(el("div", "noimg", "🎬"));
+    }
+    if (it.state === "ready") {
+      m.appendChild(el("div", "play", "▶"));
+      m.title = T("phPreview");
+      m.onclick = function () {
+        // chạm ảnh thu nhỏ → xem thử, phát trực tiếp, tua được (FR-008)
+        box._preview = true;
+        m.textContent = "";
+        m.onclick = null;
+        var v = document.createElement("video");
+        v.controls = true;
+        v.setAttribute("playsinline", "");
+        v.preload = "none";
+        v.src = "v/" + encodeURIComponent(it.id);
+        m.appendChild(v);
+        var p = v.play();
+        if (p && p.catch) p.catch(function () {});
+      };
+    } else {
+      m.onclick = null;
+      m.title = "";
+    }
+  }
+
+  function renderRow(box, it) {
+    var p = box._parts;
+    p.name.textContent = it.name;
+    p.meta.textContent = fmtBytes(it.size);
+    renderMedia(box, it);
+
+    var plat = platform();
+    var warn = "";
+    if (it.state === "ready") {
+      if (plat === "ios" && it.iosOk === false) warn = "⚠ " + T("phIosWarn");
+      else if (plat === "android" && it.androidOk === false) warn = "⚠ " + T("phAndroidWarn");
+    }
+    p.warn.textContent = warn;
+    p.warn.classList.toggle("hidden", !warn);
+
+    var busy = it.state === "preparing" || it.state === "converting";
+    p.bar.classList.toggle("hidden", !busy);
+    p.prog.classList.toggle("hidden", !busy);
+    if (busy) {
+      var pct = it.progress != null ? Math.round(it.progress * 100) : 0;
+      p.fill.style.width = pct + "%";
+      p.prog.textContent = T(it.state === "converting" ? "phConverting" : "phPreparing", pct);
+    }
+
+    var ready = it.state === "ready";
+    p.link.classList.toggle("hidden", !ready);
+    if (ready) {
+      var href = fileUrl(it);
+      if (p.link.getAttribute("href") !== href) p.link.setAttribute("href", href);
+      p.link.setAttribute("download", it.name);
+      p.link.textContent = T("phDownload");
+    }
+    var got = state.you && state.you.received ? state.you.received[it.id] : 0;
+    var done = ready && got >= 1;
+    p.ok.textContent = T("phReceived");
+    p.ok.classList.toggle("hidden", !done);
+    p.link.classList.toggle("ghost", done);
+
+    var failed = it.state === "failed";
+    p.bad.classList.toggle("hidden", !failed);
+    if (failed) p.bad.textContent = it.errorCode === "FILE_GONE" ? T("phErrGone") : T("phErrFailed");
+  }
+
+  function render() {
+    if (!state) return;
+    $("title").textContent = T("phTitle", state.pc || "");
+    var items = state.items || [];
+    var total = items.reduce(function (s, it) { return s + (it.size || 0); }, 0);
+    $("total").textContent = items.length ? T("phTotal", items.length, fmtBytes(total)) : "";
+
+    var box = $("items");
+    var seen = {};
+    items.forEach(function (it, idx) {
+      seen[it.id] = true;
+      var row = rows[it.id] || (rows[it.id] = makeRow(it));
+      renderRow(row, it);
+      if (box.children[idx] !== row) box.insertBefore(row, box.children[idx] || null);
+    });
+    Object.keys(rows).forEach(function (id) {
+      if (!seen[id]) { rows[id].remove(); delete rows[id]; }
+    });
+    $("empty").textContent = T("phEmpty");
+    $("empty").classList.toggle("hidden", items.length > 0);
+
+    var ready = items.filter(function (it) { return it.state === "ready"; });
+    $("allBox").classList.toggle("hidden", ready.length < 2);
+    $("all").textContent = T("phDownloadAll", ready.length);
+    $("allHint").textContent = T("phAllHint");
+
+    var ios = platform() === "ios";
+    $("iosHelp").textContent = T("phIosHelp");
+    $("iosHelp").classList.toggle("hidden", !ios);
+  }
+
+  // Tải tất cả: bấm lần lượt từng link, cách nhau 1,5 s (không gói ZIP — R8)
+  $("all").addEventListener("click", function () {
+    if (!state) return;
+    var ready = state.items.filter(function (it) { return it.state === "ready"; });
+    ready.forEach(function (it, i) {
+      setTimeout(function () {
+        var a = document.createElement("a");
+        a.href = fileUrl(it);
+        a.setAttribute("download", it.name);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, i * 1500);
+    });
+  });
+
+  function setOffline(on, long) {
+    $("offline").textContent = T(long ? "phLost" : "phOffline");
+    $("offline").classList.toggle("hidden", !on);
+  }
+
+  function end() {
+    stopped = true;
+    setOffline(false);
+    $("items").classList.add("hidden");
+    $("allBox").classList.add("hidden");
+    $("iosHelp").classList.add("hidden");
+    $("empty").classList.add("hidden");
+    $("ended").textContent = T("phEnded");
+    $("ended").classList.remove("hidden");
+  }
+
+  function poll() {
+    if (stopped) return;
+    var x = new XMLHttpRequest();
+    x.open("GET", "api/state", true);
+    x.timeout = 8000;
+    x.onload = function () {
+      if (x.status === 404) {
+        // phiên đã đóng: 404 hai lần liên tiếp → báo kết thúc, ngừng hỏi
+        misses++;
+        if (misses >= 2) { end(); return; }
+      } else if (x.status === 200) {
+        misses = 0;
+        fails = 0;
+        setOffline(false);
+        try { state = JSON.parse(x.responseText); render(); } catch (e) { }
+      }
+      setTimeout(poll, 1500);
+    };
+    x.onerror = x.ontimeout = function () {
+      // mất sóng Wi-Fi chốc lát cũng ra lỗi này, nên không kết luận phiên đã đóng — chỉ báo và
+      // thử tiếp; lâu quá thì nói rõ có thể phiên đã kết thúc (máy chủ đóng là từ chối kết nối)
+      misses = 0;
+      fails++;
+      setOffline(true, fails >= 10);
+      setTimeout(poll, 1500);
+    };
+    x.send();
+  }
+
+  poll();
+})();
+</script>
+</body>
+</html>

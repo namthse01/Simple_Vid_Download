@@ -43,13 +43,14 @@ const MIN_MEDIA_BYTES = 4096;
  *  - mảnh DASH rời (moof/styp/sidx) → FRAGMENT_ONLY (cùng quy tắc MediaFile.IsBareFragment);
  *  - không phải file media (trang lỗi, mã...) → NOT_MEDIA.
  * Lỗi mạng / máy chủ không trả lời Range thì cứ cho tải (kiểm lại kích thước khi xong).
+ * anonymous: không gửi cookie — dò link như điện thoại sẽ mở bằng mã QR (route phone.link, spec 002).
  * @returns {Promise<string|null>} mã lỗi, hoặc null nếu cho tải
  */
-async function probe(url, hasReferer) {
+export async function probe(url, hasReferer, { anonymous = false } = {}) {
   try {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 8000);
-    const res = await fetch(url, { headers: { Range: "bytes=0-15" }, credentials: "include", signal: ctl.signal, referrerPolicy: "no-referrer" });
+    const res = await fetch(url, { headers: { Range: "bytes=0-15" }, credentials: anonymous ? "omit" : "include", signal: ctl.signal, referrerPolicy: "no-referrer" });
     clearTimeout(timer);
     if (res.status === 401 || res.status === 403) return hasReferer ? "NEEDS_REFERER" : "SESSION_EXPIRED";
     if (!res.ok) return null;

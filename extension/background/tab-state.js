@@ -8,6 +8,7 @@
 
 import * as sn from "./sniffer.js";
 import { youtubeVideoId } from "../shared/youtube.js";
+import { phoneLinkCheck } from "../shared/phone.js";
 import {
   emptyTab, onStreamActivity, onPlayerReport, onUserPick, onNavigate, pickBest, pairedAudio,
 } from "./selection.js";
@@ -364,19 +365,29 @@ export function view(tabId, tab) {
   const pageUrl = st.pageUrl || tab?.url || "";
   const streams = st.streams.map((s) => {
     const hasPairedAudio = s.kind === sn.MP4 && !!pairedAudio(st.streams, s);
+    // YouTube: một dòng gom mọi khúc (sniffer.streamUrl) — hiện link video của trang / iframe,
+    // không hiện kích thước (chỉ là tổng các khúc hình + tiếng đã phát, không phải cỡ file)
+    const yt = sn.isPageOnlyStream(s.url)
+      ? youtubeVideoId(pageUrl) || youtubeVideoId(st.sessions?.[s.sessionRef]?.referer) || "?"
+      : "";
+    const shortUrl = yt ? (yt === "?" ? "" : "youtube.com/watch?v=" + yt)
+      : s.url.length > 110 ? s.url.slice(0, 110) + "..." : s.url;
     return {
       id: s.id,
       kind: s.kind,
-      note: s.note,
-      sizeText: sizeText(s.contentLength || s.bytes),
-      host: s.inline ? "(trong trang)" : sn.hostOf(s.url),
-      shortUrl: s.url.length > 110 ? s.url.slice(0, 110) + "..." : s.url,
+      note: yt ? "YouTube" : s.note,
+      sizeText: yt ? "" : sizeText(s.contentLength || s.bytes),
+      host: s.inline ? "(trong trang)" : yt ? "" : sn.hostOf(s.url),
+      shortUrl,
+      youtube: !!yt,
       active: s.id === st.activeId,
       chosen: s.id === st.chosenId,
       hasPairedAudio,
       ad: !!s.ad,
       inline: !!s.inline,
       ...supportOf(st, s, pageUrl),
+      // mở thẳng trên điện thoại bằng mã QR được không (chưa dò mạng) — popup làm mờ nút kèm lý do
+      phoneLink: phoneLinkCheck({ ...s, hasPairedAudio }),
     };
   });
   return {

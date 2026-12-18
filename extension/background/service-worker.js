@@ -21,7 +21,9 @@ import { getSettings, onSettingsChanged, peekSettings } from "./settings.js";
 import * as sn from "./sniffer.js";
 import { youtubeVideoId } from "../shared/youtube.js";
 import { noteDiag } from "./capture.js";
-import { pickForFrame } from "./selection.js";
+import { pickForFrame, pairedAudio } from "./selection.js";
+import { phoneLinkCheck } from "../shared/phone.js";
+import { probe } from "./direct-download.js";
 import { broadcastUi } from "./ui.js";
 
 // ================= đăng ký đồng bộ =================
@@ -161,20 +163,45 @@ const HANDLERS = {
     return {};
   },
 
-  [Msg.downloadStream]: async ({ tabId, streamId, quality }) => {
+  // toPhone (spec 002): Tải về điện thoại — ứng dụng mở cửa sổ gửi có mã QR ngay
+  [Msg.downloadStream]: async ({ tabId, streamId, quality, toPhone }) => {
     const st = tabState.getTab(tabId);
     if (st?.drm) return { error: ErrorCode.DRM };
+    const opts = { quality, toPhone: !!toPhone };
     try {
       const id = streamId || st?.chosenId;
       if (!id) {
         // trang YouTube chưa phát: tải theo mã video trong địa chỉ trang
         const ytUrl = await youtubePageOf(tabId);
-        if (ytUrl) return await jobs.createFromLink(tabId, ytUrl, { quality });
+        if (ytUrl) return await jobs.createFromLink(tabId, ytUrl, opts);
       }
-      return await jobs.createFromStream(tabId, id, { quality });
+      return await jobs.createFromStream(tabId, id, opts);
     } catch (e) {
       return { error: codeOf(e) };
     }
+  },
+
+  // spec 002: tác vụ đã xong → cửa sổ gửi sang điện thoại của ứng dụng
+  [Msg.phoneSend]: ({ jobId }) => jobs.sendToPhone(jobId),
+  // 2.3.0: khung mã QR trong popup / trang tác vụ — ứng dụng chạy ngầm, không mở cửa sổ
+  [Msg.phoneState]: ({ sessionId, jobId }) => jobs.phoneState({ sessionId, jobId }),
+  [Msg.phoneClose]: ({ sessionId }) => jobs.phoneRelay("phone.close", { sessionId }),
+  [Msg.phoneWindow]: ({ sessionId }) => jobs.phoneRelay("phone.window", { sessionId }),
+  [Msg.phoneFirewall]: () => jobs.phoneRelay("phone.firewall", {}),
+  [Msg.phoneKeep]: ({ sessionId, key }) => jobs.phoneRelay("phone.keep", { sessionId, key }),
+
+  // spec 002 (FR-031): link gốc cho mã QR — điện thoại mở qua Internet, không Referer / cookie.
+  // Không lưu url vào đâu cả (chỉ trả về popup).
+  [Msg.phoneLink]: async ({ tabId, streamId }) => {
+    const st = tabState.getTab(tabId);
+    const s = st?.streams.find((x) => x.id === streamId);
+    if (!s) return { error: ErrorCode.PHONE_LINK_NA, why: "phNaStream" };
+    const check = phoneLinkCheck({ ...s, hasPairedAudio: s.kind === sn.MP4 && !!pairedAudio(st.streams, s) });
+    if (!check.ok) return { error: ErrorCode.PHONE_LINK_NA, why: check.why };
+    const bad = await probe(s.url, false, { anonymous: true });
+    if (bad === "FRAGMENT_ONLY") return { error: ErrorCode.PHONE_LINK_NA, why: "phNaStream" };
+    if (bad) return { error: ErrorCode.PHONE_LINK_NA, why: "phNaAuth" };
+    return { url: s.url };
   },
 
   [Msg.overlayDownload]: async (msg, sender) => {
@@ -281,7 +308,7 @@ function onStreamFound(tabId, frameId, frameUrl, msg) {
   const inline = typeof msg.text === "string" && kind === sn.HLS && /^(blob|data):/i.test(msg.url)
     ? { text: msg.text.slice(0, 2_000_000), base: typeof msg.base === "string" ? msg.base : frameUrl }
     : null;
-  const url = inline ? msg.url.slice(0, 300) : sn.stripRange(msg.url);
+  const url = inline ? msg.url.slice(0, 300) : sn.streamUrl(msg.url, frameId);
   if (!inline && !/^https?:/i.test(url)) return;
   if (!inline && sn.shouldSkip(url, { adFilter: false })) return;
   // link đọc được trong JSON của API / trong trang (thẻ <video>, script) — chưa chắc đang phát

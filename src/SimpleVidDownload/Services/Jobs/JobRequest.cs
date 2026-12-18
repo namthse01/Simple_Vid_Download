@@ -54,6 +54,8 @@ public record JobRequest
     public bool Live { get; init; }
     public bool Incognito { get; init; }
     public JobSession? Session { get; init; }
+    /// <summary>Tải về điện thoại (spec 002, YouTube): tải vào thư mục tạm của phiên gửi, ưu tiên H.264.</summary>
+    public bool ToPhone { get; init; }
 }
 
 public enum JobState { Queued, Running, Merging, Upscaling, Done, Failed, Cancelled, Interrupted }
@@ -87,6 +89,8 @@ public record JobSnapshot
     /// <summary>Tác vụ con của playlist mang mã tác vụ cha.</summary>
     public string? ParentJobId { get; init; }
     public string Engine { get; init; } = "companion";
+    /// <summary>Phiên gửi của tác vụ toPhone (spec 002), null với tác vụ thường.</summary>
+    public string? PhoneSessionId { get; init; }
 
     public bool IsFinal => State is JobState.Done or JobState.Failed or JobState.Cancelled or JobState.Interrupted;
 }

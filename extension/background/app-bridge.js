@@ -1,12 +1,16 @@
-// Cầu nối tới ứng dụng DCDownload (native messaging) — chỉ dùng cho YouTube.
+// Cầu nối tới ứng dụng DCDownload (native messaging) — dùng cho YouTube và Gửi sang điện thoại.
 //
 // YouTube chặn tải trong trình duyệt ("Sign in to confirm you're not a bot", PO token, SABR...), còn
 // yt-dlp trong ứng dụng thì theo kịp các thay đổi đó. Nên video YouTube được giao cho ứng dụng: tiện
 // ích gửi link trang (job.create, source.type = "page"), ứng dụng tải bằng yt-dlp + ffmpeg vào thư mục
 // tải của ứng dụng và đẩy tiến trình về (job.update). Giao thức: contracts/native-messaging.md.
 //
+// Gửi sang điện thoại (spec 002): ứng dụng mở cửa sổ có mã QR và một máy chủ trong mạng nhà
+// (phone.send / phone.open / phone.item), báo phone.ended khi đóng để tiện ích dọn bản tạm.
+// Chỉ dùng khi hello trả features: ["phone"] — ứng dụng cũ thì báo APP_OUTDATED.
+//
 // Không gửi cookie hay header (FR-035) — yt-dlp tự lo với YouTube.
-// Không có ứng dụng (chưa cài / chưa --register-host) thì jobs.js quay về bộ máy tải trong trình duyệt.
+// Không có ứng dụng (chưa cài / chưa --register-host) thì báo lỗi để giao diện hiện nút tải ứng dụng.
 
 import { getSettings } from "./settings.js";
 
@@ -24,10 +28,18 @@ let ready = null;          // Promise<hello reply>
 let seq = 0;
 const pending = new Map(); // reqId -> {resolve, reject, timer}
 let onUpdate = () => {};
+let onPhoneEnded = () => {};
 let idleTimer = 0;
+let features = [];         // từ phản hồi hello
 
 /** jobs.js đăng ký nơi nhận JobSnapshot (sự kiện job.update của ứng dụng). */
 export function setUpdateSink(fn) { onUpdate = fn; }
+
+/** jobs.js đăng ký nơi nhận phone.ended { sessionId, kept, received }. */
+export function setPhoneEndedSink(fn) { onPhoneEnded = fn; }
+
+/** Ứng dụng đang nối có tính năng này không (sau connect()). */
+export function hasFeature(name) { return features.includes(name); }
 
 /** Lỗi của chrome.runtime khi nối → mã lỗi cho người dùng. */
 function codeOfDisconnect(message) {
@@ -47,6 +59,8 @@ function onMessage(msg) {
   }
   if (msg.type === "job.update" && msg.jobId) {
     try { onUpdate(msg); } catch (e) { console.warn("[app] job.update", e); }
+  } else if (msg.type === "phone.ended" && msg.sessionId) {
+    try { onPhoneEnded(msg); } catch (e) { console.warn("[app] phone.ended", e); }
   }
 }
 
@@ -55,6 +69,7 @@ function onDisconnect() {
   const code = codeOfDisconnect(why);
   port = null;
   ready = null;
+  features = [];
   for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new BridgeError(code, why)); }
   pending.clear();
 }
@@ -94,7 +109,9 @@ export function connect() {
     port.onMessage.addListener(onMessage);
     port.onDisconnect.addListener(onDisconnect);
     const language = (await getSettings()).language || "vi";
-    return rawRequest("hello", { protocol: PROTOCOL, extVersion: chrome.runtime.getManifest().version, language });
+    const hello = await rawRequest("hello", { protocol: PROTOCOL, extVersion: chrome.runtime.getManifest().version, language });
+    features = Array.isArray(hello.features) ? hello.features.filter((f) => typeof f === "string") : [];
+    return hello;
   })();
   ready.catch(() => {
     ready = null;

@@ -253,6 +253,19 @@ export function isPageOnlyStream(url) {
 }
 
 /**
+ * Link dùng làm khoá của một luồng trong danh sách: stripRange, và gom mọi request YouTube.
+ * Trình phát YouTube xin từng khúc bằng một URL khác nhau (rn=1, rn=2…, range=, máy chủ rr1/rr14…,
+ * itag hình / itag tiếng), nên một video thành hàng chục dòng. Mà link googlevideo không tải thẳng
+ * được — tải theo mã video của trang / iframe — nên mỗi khung (frame) chỉ cần MỘT dòng.
+ * Bản máy tính: MediaSniffer.StreamKey (không có frameId: gom cả trang).
+ */
+export function streamUrl(url, frameId = 0) {
+  const s = stripRange(url);
+  return isPageOnlyStream(s) ? YT_STREAM + (frameId | 0) : s;
+}
+const YT_STREAM = "https://googlevideo.com/videoplayback?frame=";
+
+/**
  * Nhận dạng file media từ vài byte đầu (tải thẳng bằng trình duyệt):
  *  "media"    — MP4/MOV (ftyp, moov, mdat, free, wide), WebM/MKV, MPEG-TS, FLV, MP3, OGG;
  *  "fragment" — mảnh DASH rời (moof / styp / sidx): không phát được một mình;

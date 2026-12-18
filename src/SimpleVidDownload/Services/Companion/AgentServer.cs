@@ -101,16 +101,26 @@ internal sealed class Agent
             ["probe.formats"] = ProbeFormats,
             ["engine.update"] = EngineUpdate,
             ["settings.push"] = SettingsPush,
+            ["phone.send"] = PhoneSend,
+            ["phone.open"] = PhoneOpen,
+            ["phone.item"] = PhoneItemUpdate,
+            ["phone.state"] = PhoneState,
+            ["phone.close"] = PhoneClose,
+            ["phone.window"] = PhoneWindow,
+            ["phone.firewall"] = PhoneFirewall,
+            ["phone.keep"] = PhoneKeep,
         };
 
         _queue.Updated += snap => Broadcast(WithType("job.update", snap));
         _queue.Log += AgentLog.Write;
+        Phone.PhoneHub.SessionEnded += OnPhoneEnded;
     }
 
     public async Task RunAsync()
     {
         AgentLog.Write($"agent khởi động (pid {Environment.ProcessId}, protocol {Protocol.Version})");
         CookieFile.DeleteAll();          // dọn file cookie sót lại nếu lần trước agent chết giữa chừng
+        Phone.PhoneSession.SweepStale(); // và bản tạm "Tải về điện thoại" của phiên gửi bị tắt ngang (FR-029)
         _queue.LoadJournal();
 
         // dò GPU ở nền — hello trả ai.gpu = null cho tới khi xong, rồi phát status
@@ -247,7 +257,7 @@ internal sealed class Agent
         while (!_stop.IsCancellationRequested)
         {
             await Task.Delay(TimeSpan.FromSeconds(30));
-            if (!_clients.IsEmpty || _queue.HasUnfinished) { Touch(); continue; }
+            if (!_clients.IsEmpty || _queue.HasUnfinished || Phone.PhoneHub.HasOpenSessions) { Touch(); continue; }
             if (Environment.TickCount64 - Interlocked.Read(ref _lastActivity) >= IdleExit.TotalMilliseconds)
             {
                 _stop.Cancel();
@@ -277,6 +287,7 @@ internal sealed class Agent
         int theirs = p.TryGetProperty("protocol", out var v) && v.TryGetInt32(out var n) ? n : 0;
         if (theirs != Protocol.Version)
             throw new AgentException(ErrorCodes.ProtocolMismatch, $"agent {Protocol.Version}, tiện ích {theirs}");
+        ApplyLanguage(p);
 
         return Task.FromResult<object>(new
         {
@@ -286,8 +297,20 @@ internal sealed class Agent
             ai = AiStatus(),
             defaultFolder = Settings.DefaultFolder,
             extensionDir = AppPaths.ExtensionDir ?? "",
+            // spec 002: tiện ích chỉ gửi phone.* khi thấy "phone" (không thì APP_OUTDATED)
+            features = new[] { "phone" },
             jobs = _queue.Unacked(),
         });
+    }
+
+    /// <summary>Cửa sổ gửi do agent mở dùng ngôn ngữ của tiện ích (hello / settings.push).</summary>
+    private static void ApplyLanguage(JsonElement p)
+    {
+        if (!p.TryGetProperty("language", out var l) || l.ValueKind != JsonValueKind.String) return;
+        var lang = l.GetString() == "en" ? Lang.En : Lang.Vi;
+        if (Loc.Current == lang) return;
+        Loc.Current = lang;
+        Phone.PhoneHub.ApplyTexts();
     }
 
     private async Task<object> JobCreate(JsonElement p)
@@ -468,6 +491,226 @@ internal sealed class Agent
     private Task<object> SettingsPush(JsonElement p)
     {
         if (p.TryGetProperty("maxParallel", out var m) && m.TryGetInt32(out var n)) _queue.MaxParallel = n;
+        ApplyLanguage(p);
         return Task.FromResult<object>(new { });
+    }
+
+    // ================= Gửi sang điện thoại (spec 002) =================
+    // Phản hồi chỉ có sessionId — KHÔNG BAO GIỜ trả URL hay mã bí mật (FR-025).
+
+    private static string? Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString() : null;
+
+    private static List<JsonElement> ItemsOf(JsonElement p)
+    {
+        if (!p.TryGetProperty("items", out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0)
+            throw new AgentException(ErrorCodes.FileGone, "thiếu items");
+        if (arr.GetArrayLength() > 100) throw new AgentException(ErrorCodes.DownloadFailed, "quá nhiều mục");
+        return arr.EnumerateArray().ToList();
+    }
+
+    /// <summary>phone.send: file đã tải xong → cửa sổ gửi (mở mới hoặc thêm vào phiên đang mở).</summary>
+    private async Task<object> PhoneSend(JsonElement p)
+    {
+        var ok = new List<(string Path, string? Name)>();
+        string? firstBad = null;
+        foreach (var it in ItemsOf(p))
+        {
+            var path = Str(it, "path");
+            var bad = Phone.PhoneSession.Validate(path);
+            if (bad is null) ok.Add((path!, Str(it, "name")));
+            else firstBad ??= bad;
+        }
+        if (ok.Count == 0) throw new AgentException(firstBad ?? ErrorCodes.FileGone);
+
+        void Fill(Phone.PhoneSession s)
+        {
+            foreach (var (path, name) in ok)
+            {
+                lock (s.Sync)
+                    if (s.Items.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase))) continue;
+                // file người dùng đã tải: không phải bản tạm, ứng dụng không bao giờ xoá
+                try { s.AddFile(path, name, temp: false, Phone.ItemOwner.Extension); } catch (AgentException) { }
+            }
+        }
+
+        var session = Phone.PhoneHub.OpenSession(Phone.SessionOrigin.Agent);
+        if (session is not null) await Phone.PhoneHub.AddAsync(session, Fill);
+        else session = await Phone.PhoneHub.OpenAsync(Phone.SessionOrigin.Agent, Fill, window: false);
+        AgentLog.Write($"phone.send: {ok.Count} mục → phiên {session.Id}");
+        return new { sessionId = session.Id };
+    }
+
+    /// <summary>phone.open: video tiện ích SẮP tải — mục Preparing, mã QR hiện ngay (FR-027).</summary>
+    private async Task<object> PhoneOpen(JsonElement p)
+    {
+        bool temp = p.TryGetProperty("temp", out var t) && t.ValueKind == JsonValueKind.True;
+        var items = new List<(string Key, string Name)>();
+        foreach (var it in ItemsOf(p))
+        {
+            var key = Str(it, "key");
+            if (string.IsNullOrWhiteSpace(key) || key.Length > 100)
+                throw new AgentException(ErrorCodes.DownloadFailed, "key không hợp lệ");
+            var name = Str(it, "name") ?? "video";
+            if (name.Length > 200) name = name[..200];
+            items.Add((key, name));
+        }
+
+        void Fill(Phone.PhoneSession s)
+        {
+            foreach (var (key, name) in items)
+            {
+                if (s.Find(key) is not null) continue;
+                // Owner = Extension: file do tiện ích tải, tiện ích tự xoá khi nhận phone.ended (R12)
+                s.AddPending(key, name, temp, Phone.ItemOwner.Extension);
+            }
+        }
+
+        var session = Phone.PhoneHub.OpenSession(Phone.SessionOrigin.Agent);
+        if (session is not null) await Phone.PhoneHub.AddAsync(session, Fill);
+        else session = await Phone.PhoneHub.OpenAsync(Phone.SessionOrigin.Agent, Fill, window: false);
+        AgentLog.Write($"phone.open: {items.Count} mục sắp tải → phiên {session.Id}");
+        return new { sessionId = session.Id };
+    }
+
+    /// <summary>phone.item: tiến độ / xong / lỗi của một mục tiện ích đang tải.</summary>
+    private Task<object> PhoneItemUpdate(JsonElement p)
+    {
+        var session = Phone.PhoneHub.Find(Str(p, "sessionId") ?? "");
+        if (session is null || session.State == Phone.SessionState.Ended)
+            throw new AgentException(ErrorCodes.SessionGone);
+        var key = Str(p, "key") ?? "";
+        var item = session.Find(key) ?? throw new AgentException(ErrorCodes.SessionGone, "không có mục này");
+        if (item.Key != key) throw new AgentException(ErrorCodes.SessionGone, "không có mục này");
+
+        switch (Str(p, "state"))
+        {
+            case "preparing":
+                // progress: null = chưa biết (TryGetDouble ném lỗi nếu giá trị không phải số, nên kiểm loại trước)
+                double? progress = p.TryGetProperty("progress", out var pr) && pr.ValueKind == JsonValueKind.Number
+                                   && pr.TryGetDouble(out var d) ? d : null;
+                session.SetProgress(key, progress);
+                break;
+            case "ready":
+                var bad = session.SetReady(key, Str(p, "path") ?? "");
+                if (bad is not null) throw new AgentException(bad);
+                session.Touch();
+                break;
+            case "failed":
+                var code = Str(p, "errorCode");
+                session.SetFailed(key, string.IsNullOrWhiteSpace(code) || code.Length > 40 ? ErrorCodes.DownloadFailed : code);
+                break;
+            default:
+                throw new AgentException(ErrorCodes.DownloadFailed, "state không hợp lệ");
+        }
+        return Task.FromResult<object>(new { });
+    }
+
+    private static Phone.PhoneSession SessionOf(JsonElement p)
+    {
+        var s = Phone.PhoneHub.Find(Str(p, "sessionId") ?? "");
+        if (s is null || s.State == Phone.SessionState.Ended) throw new AgentException(ErrorCodes.SessionGone);
+        return s;
+    }
+
+    // tường lửa: dò COM mất vài chục ms — tiện ích hỏi mỗi giây nên nhớ kết quả 10 s
+    private static Phone.FirewallStatus _fw;
+    private static long _fwAt = long.MinValue;
+
+    private static Phone.FirewallStatus Firewall(bool fresh = false)
+    {
+        if (fresh || Environment.TickCount64 - _fwAt > 10_000)
+        {
+            try { _fw = Phone.FirewallRule.Check(Environment.ProcessPath ?? ""); } catch { _fw = Phone.FirewallStatus.Ok; }
+            _fwAt = Environment.TickCount64;
+        }
+        return _fw;
+    }
+
+    /// <summary>
+    /// phone.state: tiện ích hiện mã QR ngay (phiên ngầm, không cửa sổ). Trả URL có mã bí mật —
+    /// chỉ đi qua cổng native messaging, KHÔNG ghi log (FR-025).
+    /// </summary>
+    private Task<object> PhoneState(JsonElement p)
+    {
+        var s = SessionOf(p);
+        // chưa có mạng lúc mở phiên (vừa nối Wi-Fi...) → chọn lại
+        if (s.Network is null && s.State == Phone.SessionState.Sharing)
+            s.Network = Phone.LanPicker.Candidates().FirstOrDefault();
+        List<Phone.PhoneItem> items;
+        int receivers;
+        lock (s.Sync) { items = s.Items.ToList(); receivers = s.Receivers.Count; }
+        var net = s.Network;
+        object result = new
+        {
+            url = s.Url,
+            state = s.State.ToString().ToLowerInvariant(),
+            network = net is null ? null : new { kind = net.Kind.ToString(), isPublic = net.IsPublic },
+            firewall = Firewall().ToString().ToLowerInvariant(),
+            receivers,
+            items = items.Select(i => new
+            {
+                key = i.Key,
+                name = i.Name,
+                state = i.State.ToString().ToLowerInvariant(),
+                progress = i.Progress,
+                size = i.Size,
+                received = s.ReceivedByAnyone(i),
+                iosOk = i.IosOk,
+                kept = i.Kept,
+                canKeep = i.Temp && !i.Kept && i.State == Phone.ItemState.Ready,
+            }).ToList(),
+        };
+        return Task.FromResult(result);
+    }
+
+    private async Task<object> PhoneClose(JsonElement p)
+    {
+        var s = Phone.PhoneHub.Find(Str(p, "sessionId") ?? "");
+        if (s is not null && s.State != Phone.SessionState.Ended) await Phone.PhoneHub.CloseAsync(s);
+        return new { };
+    }
+
+    private async Task<object> PhoneWindow(JsonElement p)
+    {
+        await Phone.PhoneHub.ShowWindowAsync(SessionOf(p));
+        return new { };
+    }
+
+    /// <summary>phone.keep: Giữ lại trên máy tính — bản tạm trong thư mục phiên chuyển sang thư mục tải.</summary>
+    private Task<object> PhoneKeep(JsonElement p)
+    {
+        var s = SessionOf(p);
+        var key = Str(p, "key") ?? "";
+        var item = s.Find(key);
+        if (item is null || item.Key != key) throw new AgentException(ErrorCodes.SessionGone, "không có mục này");
+        try { s.Keep(item.Id); }
+        catch (IOException ex) { throw new AgentException(ErrorCodes.Disk, ex.Message); }
+        string? path;
+        bool kept;
+        lock (s.Sync) { path = item.Path; kept = item.Kept; }
+        if (!kept) throw new AgentException(ErrorCodes.FileGone, "mục chưa sẵn sàng");
+        // đường dẫn chỉ trả cho tiện ích (để mở file) — không ghi log
+        return Task.FromResult<object>(new { path });
+    }
+
+    /// <summary>phone.firewall: hộp UAC thêm luật (R4). Người dùng huỷ → trả trạng thái cũ, không lỗi.</summary>
+    private async Task<object> PhoneFirewall(JsonElement p)
+    {
+        await Phone.FirewallRule.FixAsync(Environment.ProcessPath ?? "");
+        return new { firewall = Firewall(fresh: true).ToString().ToLowerInvariant() };
+    }
+
+    /// <summary>Phiên của agent kết thúc → phone.ended cho mọi tiện ích đang nối (tiện ích dọn bản tạm).</summary>
+    private void OnPhoneEnded(Phone.PhoneSession s)
+    {
+        if (s.Origin != Phone.SessionOrigin.Agent) return;
+        List<Phone.PhoneItem> items;
+        lock (s.Sync) items = s.Items.ToList();
+        var kept = items.Where(i => i.Kept && i.Key is not null).Select(i => i.Key!).ToList();
+        var received = items.Where(i => i.Key is not null && s.ReceivedByAnyone(i)).Select(i => i.Key!).ToList();
+        Broadcast(WithType("phone.ended", new { sessionId = s.Id, kept, received }));
+        Touch();
     }
 }

@@ -1,0 +1,163 @@
+<Window x:Class="SimpleVidDownload.SendWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gửi sang điện thoại" Width="940" Height="700" MinWidth="780" MinHeight="540"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Text}" FontSize="13" Icon="appicon.ico"
+        FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display" AllowDrop="True">
+
+  <!-- Cửa sổ này còn chạy trong agent (không có App) nên tự gộp Theme.xaml ở code-behind và chỉ
+       dùng DynamicResource. -->
+  <Grid Margin="14,12,14,12">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="340"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- ===== trái: mã QR ===== -->
+    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,14,0">
+      <StackPanel>
+        <TextBlock x:Name="LblScan" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
+        <Border Background="White" CornerRadius="10" Padding="8" Margin="0,10,0,0" HorizontalAlignment="Center">
+          <Grid Width="300" Height="300">
+            <Image x:Name="ImgQr" RenderOptions.EdgeMode="Aliased" Stretch="Uniform"/>
+            <TextBlock x:Name="LblQrNone" Foreground="#555555" TextWrapping="Wrap" TextAlignment="Center"
+                       VerticalAlignment="Center" Margin="16" Visibility="Collapsed"/>
+          </Grid>
+        </Border>
+        <TextBlock x:Name="LblScanSub" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
+
+        <TextBlock x:Name="LblUrl" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,12,0,4"/>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <TextBox x:Name="TxtUrl" IsReadOnly="True" FontFamily="Consolas" FontSize="11.5"/>
+          <Button x:Name="BtnCopy" Grid.Column="1" Style="{DynamicResource BtnGhost}" Margin="6,0,0,0"
+                  Padding="10,5" Click="BtnCopy_Click"/>
+        </Grid>
+
+        <TextBlock x:Name="LblNetwork" Margin="0,12,0,4" Foreground="{DynamicResource Muted}"/>
+        <ComboBox x:Name="CboNet" SelectionChanged="CboNet_SelectionChanged"/>
+
+        <Border x:Name="BoxNoNet" Visibility="Collapsed" Background="{DynamicResource Warn}" CornerRadius="8"
+                Padding="10,8" Margin="0,10,0,0">
+          <TextBlock x:Name="LblNoNet" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="12"/>
+        </Border>
+        <Border x:Name="BoxPublic" Visibility="Collapsed" Background="{DynamicResource Warn}" CornerRadius="8"
+                Padding="10,8" Margin="0,10,0,0">
+          <TextBlock x:Name="LblPublic" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="12"/>
+        </Border>
+        <Border x:Name="BoxFirewall" Visibility="Collapsed" Background="{DynamicResource Warn}" CornerRadius="8"
+                Padding="10,8" Margin="0,10,0,0">
+          <StackPanel>
+            <TextBlock x:Name="LblFirewall" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontSize="12"/>
+            <Button x:Name="BtnFirewall" Style="{DynamicResource BtnBase}" Background="{DynamicResource Ink}"
+                    Foreground="{DynamicResource Warn}" Margin="0,8,0,0" HorizontalAlignment="Left"
+                    Padding="12,5" Click="BtnFirewall_Click"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- ===== phải: video, điện thoại, Wi-Fi tạm, USB ===== -->
+    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+        <Grid>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="LblItems" FontWeight="Bold" FontSize="14"/>
+            <TextBlock x:Name="LblTotal" Foreground="{DynamicResource Muted}" Margin="10,1,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <Button x:Name="BtnAdd" HorizontalAlignment="Right" Style="{DynamicResource BtnGhost}"
+                  Padding="11,5" FontSize="12" Click="BtnAdd_Click"/>
+        </Grid>
+        <ListBox x:Name="LstItems" Background="Transparent" BorderThickness="0" Margin="0,6,0,0"
+                 MaxHeight="290" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+        <TextBlock x:Name="LblDrop" Foreground="{DynamicResource Faint}" FontSize="11.5" Margin="4,2,0,0"/>
+        <TextBlock x:Name="LblMsg" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="4,6,0,0"
+                   Visibility="Collapsed"/>
+
+        <TextBlock x:Name="LblReceivers" FontWeight="Bold" FontSize="14" Margin="0,14,0,4"/>
+        <StackPanel x:Name="PanelReceivers"/>
+
+        <Border x:Name="BoxHelp" Visibility="Collapsed" Background="{DynamicResource Card}" CornerRadius="9"
+                Padding="12,10" Margin="0,10,0,0" BorderBrush="{DynamicResource Warn}" BorderThickness="1">
+          <StackPanel>
+            <TextBlock x:Name="LblHelpTitle" FontWeight="Bold"/>
+            <TextBlock x:Name="LblHelp" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource Muted}"/>
+          </StackPanel>
+        </Border>
+
+        <!-- Wi-Fi tạm do máy tính phát -->
+        <Border Background="{DynamicResource Card}" CornerRadius="9" Padding="12,10" Margin="0,12,0,0">
+          <StackPanel>
+            <TextBlock x:Name="LblHsTitle" FontWeight="Bold"/>
+            <TextBlock x:Name="LblHsSub" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,3,0,8"/>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Button x:Name="BtnHotspot" Style="{DynamicResource BtnBase}" Padding="13,6" Click="BtnHotspot_Click"/>
+              <TextBlock x:Name="LblHsReason" Grid.Column="1" Foreground="{DynamicResource Bad}"
+                         VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap"/>
+            </Grid>
+            <Grid x:Name="PanelHsOn" Visibility="Collapsed" Margin="0,10,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Border Background="White" CornerRadius="8" Padding="6" VerticalAlignment="Top">
+                <Image x:Name="ImgWifi" Width="150" Height="150" RenderOptions.EdgeMode="Aliased"/>
+              </Border>
+              <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                <TextBlock x:Name="LblHsStep1" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBox x:Name="TxtHsSsid" IsReadOnly="True" Margin="0,6,0,0" FontFamily="Consolas"/>
+                <TextBox x:Name="TxtHsPass" IsReadOnly="True" Margin="0,4,0,0" FontFamily="Consolas"/>
+                <TextBlock x:Name="LblHsStep2" FontWeight="SemiBold" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                <TextBlock x:Name="LblHsKeep" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              </StackPanel>
+            </Grid>
+            <TextBlock x:Name="LblHsPhone" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
+                       Visibility="Collapsed"/>
+          </StackPanel>
+        </Border>
+
+        <!-- cáp USB (Android) -->
+        <Border Background="{DynamicResource Card}" CornerRadius="9" Padding="12,10" Margin="0,12,0,0">
+          <StackPanel>
+            <TextBlock x:Name="LblUsbTitle" FontWeight="Bold"/>
+            <StackPanel x:Name="PanelUsb" Margin="0,6,0,0"/>
+            <TextBlock x:Name="LblUsbHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+            <ProgressBar x:Name="PbUsb" Visibility="Collapsed" Margin="0,8,0,0" Minimum="0" Maximum="1"/>
+            <Grid Margin="0,6,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock x:Name="LblUsbStatus" TextWrapping="Wrap" VerticalAlignment="Center"/>
+              <Button x:Name="BtnUsbCancel" Grid.Column="1" Visibility="Collapsed" Style="{DynamicResource BtnGhost}"
+                      Padding="11,5" Click="BtnUsbCancel_Click"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- ===== đáy ===== -->
+    <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <TextBlock x:Name="LblStatus" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"
+                 TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+      <Button x:Name="BtnClose" Grid.Column="1" Style="{DynamicResource BtnBase}" Padding="16,7" Click="BtnClose_Click"/>
+    </Grid>
+  </Grid>
+</Window>

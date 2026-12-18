@@ -13,6 +13,13 @@ public static class Loc
     public static string T(string key) =>
         S.TryGetValue(key, out var v) ? (Current == Lang.Vi ? v[0] : v[1]) : key;
 
+    public static string T(string key, params object[] args) => string.Format(T(key), args);
+
+    /// <summary>Mọi khoá bắt đầu bằng prefix, theo ngôn ngữ hiện tại (trang điện thoại lấy khoá ph*).</summary>
+    public static Dictionary<string, string> WithPrefix(string prefix) =>
+        S.Where(kv => kv.Key.StartsWith(prefix, StringComparison.Ordinal))
+         .ToDictionary(kv => kv.Key, kv => Current == Lang.Vi ? kv.Value[0] : kv.Value[1]);
+
     private static readonly Dictionary<string, string[]> S = new()
     {
         // --- cửa sổ chính ---
@@ -199,5 +206,133 @@ public static class Loc
                             "Opening the player to get the real video link. A few seconds — this window closes itself..."],
         ["resRetry"]     = ["Vẫn đang thử... nếu thấy nút ▶ trong khung dưới, bạn bấm giúp một cái.",
                             "Still trying... if you see a ▶ play button below, please click it once."],
+
+        // --- gửi sang điện thoại: nút ở cửa sổ chính ---
+        ["sendToPhone"]  = ["📱 Gửi sang điện thoại", "📱 Send to phone"],
+        ["sendToPhoneTip"] = ["Quét mã QR bằng camera Android hoặc iPhone để lấy video qua Wi-Fi — điện thoại không cần Internet",
+                              "Scan a QR code with an Android or iPhone camera to get the video over Wi-Fi — the phone needs no Internet"],
+        ["downloadToPhone"] = ["📱 Tải về điện thoại", "📱 Download to phone"],
+        ["downloadToPhoneTip"] = ["Mã QR hiện ngay; máy tính tải xong là điện thoại lấy được. Bản trên máy tự xoá khi đóng cửa sổ gửi (trừ khi bấm Giữ lại).",
+                                  "The QR code shows up right away; the phone can grab the video once the PC has it. The PC copy is deleted when you close the send window (unless you press Keep)."],
+
+        // --- cửa sổ gửi ---
+        ["sndTitle"]     = ["Gửi sang điện thoại", "Send to phone"],
+        ["sndScan"]      = ["Mở camera điện thoại, quét mã này", "Open your phone's camera and scan this code"],
+        ["sndScanSub"]   = ["Android hay iPhone đều được. Điện thoại không cần Internet — chỉ cần vào cùng mạng Wi-Fi với máy tính.",
+                            "Android or iPhone both work. The phone needs no Internet — just the same Wi-Fi as this PC."],
+        ["sndUrl"]       = ["Không quét được? Gõ địa chỉ này vào trình duyệt của điện thoại:",
+                            "Can't scan? Type this address into the phone's browser:"],
+        ["sndCopy"]      = ["Copy", "Copy"],
+        ["sndNetwork"]   = ["Mạng", "Network"],
+        ["sndNetworkTip"] = ["Điện thoại phải vào đúng mạng này. Đổi mạng thì mã QR đổi theo.",
+                             "The phone must be on this network. Changing it changes the QR code."],
+        ["sndNoNetwork"] = ["Máy tính chưa vào mạng Wi-Fi / mạng dây nào. Dùng Phát Wi-Fi từ máy tính bên dưới, hoặc bật Điểm phát sóng (hotspot) trên điện thoại rồi cho máy tính vào mạng đó.",
+                            "This PC isn't on any Wi-Fi or wired network. Use Wi-Fi from this PC below, or turn on the phone's hotspot and connect the PC to it."],
+        ["sndItems"]     = ["Video gửi đi", "Videos to send"],
+        ["sndTotal"]     = ["{0} video · {1}", "{0} video(s) · {1}"],
+        ["sndReceivers"] = ["Điện thoại đang nhận", "Phones receiving"],
+        ["sndNoReceivers"] = ["Chưa có điện thoại nào mở trang.", "No phone has opened the page yet."],
+        ["sndDevice"]    = ["Thiết bị", "Device"],
+        ["sndRecvLine"]  = ["{0}: {1}%", "{0}: {1}%"],
+        ["sndReceived"]  = ["✓ Đã nhận đủ", "✓ Fully received"],
+        ["sndAllSent"]   = ["✅ Đã gửi xong — có thể đóng cửa sổ.", "✅ All sent — you can close this window."],
+        ["sndSharing"]   = ["Đang chia sẻ — đóng cửa sổ là dừng.", "Sharing — closing this window stops it."],
+        ["sndClose"]     = ["Đóng (dừng gửi)", "Close (stop sharing)"],
+        ["sndAdd"]       = ["Thêm video…", "Add videos…"],
+        ["sndDrop"]      = ["Kéo thả file video vào đây để gửi thêm", "Drag and drop more video files here"],
+        ["sndKeep"]      = ["Giữ lại trên máy tính", "Keep on this PC"],
+        ["sndKept"]      = ["Đã giữ lại: {0}", "Kept: {0}"],
+        ["sndKeptShort"] = ["đã giữ lại trên máy", "kept on this PC"],
+        ["sndKeepFail"]  = ["Không chuyển được file: {0}", "Couldn't move the file: {0}"],
+        ["sndTempNote"]  = ["bản tạm — tự xoá khi đóng", "temporary — deleted on close"],
+        ["sndPreparing"] = ["Máy tính đang tải… {0}%", "PC is downloading… {0}%"],
+        ["sndConverting"] = ["Đang chuyển định dạng… {0}%", "Converting… {0}%"],
+        ["sndItemFailed"] = ["Lỗi: {0}", "Failed: {0}"],
+        ["sndConvert"]   = ["Chuyển sang định dạng phổ thông", "Convert to a common format"],
+        ["sndConvertTip"] = ["Tạo bản H.264/AAC (.mp4) phát được trên mọi điện thoại, đặt cạnh file gốc. File gốc giữ nguyên.",
+                             "Makes an H.264/AAC (.mp4) copy that plays on any phone, next to the original. The original is untouched."],
+        ["sndIosWarn"]   = ["⚠ Có thể không phát được trên iPhone", "⚠ May not play on iPhone"],
+        ["sndAndroidWarn"] = ["⚠ Có thể không phát được trên Android", "⚠ May not play on Android"],
+        ["sndConvertFail"] = ["Chuyển định dạng thất bại — file gốc vẫn còn nguyên.",
+                              "Conversion failed — the original file is untouched."],
+        ["sndPublicNet"] = ["⚠ Windows đang coi mạng này là Công cộng: người khác cùng mạng có thể mở trang nếu biết địa chỉ (địa chỉ có mã bí mật). An toàn hơn: dùng Phát Wi-Fi từ máy tính.",
+                            "⚠ Windows treats this network as Public: others on it could open the page if they knew the address (it contains a secret code). Safer: use Wi-Fi from this PC."],
+        ["sndFirewall"]  = ["⚠ Tường lửa Windows có thể chặn điện thoại mở trang.", "⚠ Windows Firewall may block the phone from opening the page."],
+        ["sndFirewallBtn"] = ["Cho phép trong tường lửa", "Allow through the firewall"],
+        ["sndFirewallOk"] = ["Đã cho phép trong tường lửa.", "Allowed through the firewall."],
+        ["sndFirewallDenied"] = ["Chưa cho phép (hộp thoại quyền quản trị đã bị huỷ).", "Not allowed (the administrator prompt was cancelled)."],
+        ["sndHelpTitle"] = ["Điện thoại không mở được trang?", "Phone can't open the page?"],
+        ["sndHelp"]      = ["• Điện thoại phải vào đúng mạng Wi-Fi ghi ở trên (tắt dữ liệu di động cho chắc).\n"
+                            + "• Bấm \"Cho phép trong tường lửa\" nếu có.\n"
+                            + "• Wi-Fi quán cà phê / Wi-Fi khách thường chặn các máy nói chuyện với nhau — dùng Phát Wi-Fi từ máy tính, hotspot của điện thoại, hoặc cáp USB (Android).",
+                            "• The phone must be on the Wi-Fi shown above (turning off mobile data helps).\n"
+                            + "• Press \"Allow through the firewall\" if it's shown.\n"
+                            + "• Café / guest Wi-Fi often blocks devices from talking to each other — use Wi-Fi from this PC, the phone's hotspot, or a USB cable (Android)."],
+        ["sndSkipped"]   = ["Bỏ qua (không phải file video / âm thanh, hoặc không còn): {0}",
+                            "Skipped (not a video / audio file, or no longer there): {0}"],
+        ["sndPortFail"]  = ["Không mở được cổng 47821–47830 (chương trình khác đang dùng?). Đóng bớt cửa sổ gửi rồi thử lại.",
+                            "Couldn't open port 47821–47830 (another program using it?). Close other send windows and try again."],
+        ["sndEnded"]     = ["Đã dừng gửi.", "Sharing stopped."],
+
+        // --- trang trên điện thoại (khoá ph* được chèn vào trang) ---
+        ["phTitle"]      = ["Video từ {0}", "Videos from {0}"],
+        ["phTotal"]      = ["{0} video · {1}", "{0} video(s) · {1}"],
+        ["phDownload"]   = ["⬇  Tải về", "⬇  Download"],
+        ["phDownloadAll"] = ["⬇  Tải tất cả ({0})", "⬇  Download all ({0})"],
+        ["phAllHint"]    = ["Trình duyệt có thể hỏi cho phép tải nhiều file — chọn Cho phép.",
+                            "The browser may ask to allow multiple downloads — choose Allow."],
+        ["phPreview"]    = ["Chạm để xem thử", "Tap to preview"],
+        ["phPreparing"]  = ["Máy tính đang chuẩn bị video… {0}%", "The PC is preparing the video… {0}%"],
+        ["phConverting"] = ["Máy tính đang chuyển định dạng… {0}%", "The PC is converting the video… {0}%"],
+        ["phReceived"]   = ["✓ Đã tải", "✓ Downloaded"],
+        ["phEnded"]      = ["Phiên gửi đã kết thúc. Quét mã mới trên máy tính.",
+                            "This sharing session has ended. Scan a new code on the PC."],
+        ["phOffline"]    = ["Mất kết nối với máy tính — đang thử lại…", "Lost the connection to the PC — retrying…"],
+        ["phLost"]       = ["Không còn kết nối với máy tính. Có thể phiên gửi đã kết thúc — quét mã mới trên máy tính.",
+                            "No connection to the PC. The session may have ended — scan a new code on the PC."],
+        ["phIosHelp"]    = ["Lưu vào Ảnh: mở ứng dụng Tệp → Tải về → giữ ngón tay trên video → Lưu video.",
+                            "To save to Photos: open the Files app → Downloads → press and hold the video → Save Video."],
+        ["phIosWarn"]    = ["Video này có thể không phát được trên iPhone.", "This video may not play on iPhone."],
+        ["phAndroidWarn"] = ["Video này có thể không phát được trên điện thoại này.", "This video may not play on this phone."],
+        ["phErrFailed"]  = ["Máy tính không tải được video này.", "The PC couldn't download this video."],
+        ["phErrGone"]    = ["File không còn trên máy tính.", "The file is no longer on the PC."],
+        ["phEmpty"]      = ["Chưa có video nào.", "No videos yet."],
+
+        // --- Wi-Fi tạm do máy tính phát ---
+        ["hsTitle"]      = ["Không có Wi-Fi chung?", "No shared Wi-Fi?"],
+        ["hsSub"]        = ["Máy tính tự phát một mạng Wi-Fi riêng cho điện thoại vào (không cần Internet, mạng cũ của máy vẫn giữ).",
+                            "This PC broadcasts its own Wi-Fi for the phone to join (no Internet needed; the PC keeps its current connection)."],
+        ["hsStart"]      = ["📶 Phát Wi-Fi từ máy tính", "📶 Wi-Fi from this PC"],
+        ["hsStop"]       = ["Tắt Wi-Fi tạm", "Turn off the temporary Wi-Fi"],
+        ["hsStarting"]   = ["Đang bật Wi-Fi tạm…", "Starting the temporary Wi-Fi…"],
+        ["hsStep1"]      = ["Bước 1 — quét mã này để vào mạng Wi-Fi", "Step 1 — scan this to join the Wi-Fi"],
+        ["hsStep2"]      = ["Bước 2 — vào mạng xong, quét mã tải video ở trên", "Step 2 — once joined, scan the download code above"],
+        ["hsNetwork"]    = ["Tên mạng: {0}", "Network: {0}"],
+        ["hsPassword"]   = ["Mật khẩu: {0}", "Password: {0}"],
+        ["hsKeep"]       = ["Nếu điện thoại báo \"Mạng không có Internet\", chọn Giữ kết nối.",
+                            "If the phone says \"No Internet\", choose to stay connected."],
+        ["hsNoWifi"]     = ["Máy này không có Wi-Fi", "This PC has no Wi-Fi"],
+        ["hsNotSupported"] = ["Card Wi-Fi của máy không hỗ trợ phát mạng", "This PC's Wi-Fi card can't broadcast a network"],
+        ["hsRadioOff"]   = ["Wi-Fi đang tắt — bật Wi-Fi của máy tính rồi thử lại", "Wi-Fi is off — turn on the PC's Wi-Fi and try again"],
+        ["hsFailed"]     = ["Không bật được Wi-Fi tạm", "Couldn't start the temporary Wi-Fi"],
+        ["hsPhoneHotspot"] = ["Cách khác: bật Điểm phát sóng (hotspot) trên điện thoại, cho máy tính vào mạng đó, rồi quét mã ở trên.",
+                              "Alternative: turn on the phone's hotspot, connect this PC to it, then scan the code above."],
+
+        // --- cáp USB (Android) ---
+        ["usbTitle"]     = ["Qua cáp USB (Android)", "Over USB cable (Android)"],
+        ["usbHint"]      = ["Không thấy điện thoại? Kéo thanh thông báo trên điện thoại → chọn Truyền tệp (File transfer).",
+                            "Phone not showing? Pull down the phone's notification bar → choose File transfer."],
+        ["usbLocked"]    = ["{0}: mở khoá màn hình điện thoại để chép.", "{0}: unlock the phone's screen to copy."],
+        ["usbIphone"]    = ["{0}: iPhone dùng mã QR ở trên (iPhone không nhận chép file qua cáp).",
+                            "{0}: iPhone uses the QR code above (iPhone doesn't accept file copies over a cable)."],
+        ["usbCopy"]      = ["Chép vào điện thoại", "Copy to phone"],
+        ["usbPick"]      = ["Chọn một video trong danh sách trước.", "Pick a video in the list first."],
+        ["usbCopying"]   = ["Đang chép {0}… {1}%", "Copying {0}… {1}%"],
+        ["usbDone"]      = ["✓ Đã chép vào Movies/DCDownload trên {0}", "✓ Copied to Movies/DCDownload on {0}"],
+        ["usbCancel"]    = ["Huỷ", "Cancel"],
+        ["usbCancelled"] = ["Đã huỷ — phần chép dở đã được xoá.", "Cancelled — the partial copy was removed."],
+        ["usbNoSpace"]   = ["Điện thoại thiếu {0} dung lượng trống.", "The phone needs {0} more free space."],
+        ["usbUnplugged"] = ["Mất kết nối với điện thoại (rút cáp?) — chép chưa xong.", "Lost the phone (cable unplugged?) — the copy didn't finish."],
+        ["usbFailed"]    = ["Chép thất bại: {0}", "Copy failed: {0}"],
     };
 }

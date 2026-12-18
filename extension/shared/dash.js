@@ -5,7 +5,7 @@
 // SegmentBase / chỉ có BaseURL (cả file một lần). Chỉ container MP4 (fMP4) — WebM không ghép được.
 // Không hỗ trợ: MPD động (live), luồng có ContentProtection (DRM — không phá khoá).
 
-import { resolveUrl } from "./hls.js";
+import { resolveUrl, phoneCodecs } from "./hls.js";
 
 // ================= XML tối giản =================
 
@@ -219,18 +219,21 @@ const isMp4 = (r) => !r.mimeType || r.mimeType.endsWith("/mp4");
  * Chỉ lấy bản MP4 không khoá DRM.
  * @returns {{video: Rep|null, audio: Rep|null, reason: string}}
  */
-export function pickDash(mpd, maxHeight = 0) {
-  const vs = mpd.videos.filter((r) => !r.protected && isMp4(r));
+export function pickDash(mpd, maxHeight = 0, { compat = false } = {}) {
+  let vs = mpd.videos.filter((r) => !r.protected && isMp4(r));
   if (!vs.length) {
     const reason = mpd.videos.some((r) => r.protected) ? "drm" : mpd.videos.length ? "webm" : "novideo";
     return { video: null, audio: null, reason };
   }
+  // tải cho điện thoại: có bản H.264 / AAC thì chỉ xét các bản đó (HEVC / AV1 / Opus / E-AC-3 nhiều máy không phát)
+  const friendly = (list) => (compat && list.some((r) => phoneCodecs(r.codecs)) ? list.filter((r) => phoneCodecs(r.codecs)) : list);
+  vs = friendly(vs);
   const score = (r) => r.height * 1e9 + r.bandwidth;
   const sorted = [...vs].sort((a, b) => score(b) - score(a));
   const fit = maxHeight ? sorted.filter((r) => !r.height || r.height <= maxHeight) : sorted;
   const video = fit[0] || sorted[sorted.length - 1];
   if (video.muxed) return { video, audio: null, reason: "" };
-  const as = mpd.audios.filter((r) => !r.protected && isMp4(r));
+  const as = friendly(mpd.audios.filter((r) => !r.protected && isMp4(r)));
   const pool = as.some((r) => r.isDefault) ? as.filter((r) => r.isDefault) : as;
   const audio = [...pool].sort((a, b) => b.bandwidth - a.bandwidth)[0] || null;
   return { video, audio, reason: "" };

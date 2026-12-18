@@ -5,6 +5,8 @@
 // Worker → trang (target "offscreen"):
 //   engine.start {jobId, kind: "hls"|"pair"|"file"|"dash", job}  engine.cancel {jobId}  engine.stop {jobId}
 //   engine.revoke {blobUrl}                         engine.active → {jobIds}
+//   engine.upload {blobUrl, url} → {ok, status}    (2.3.0: Tải về điện thoại — PUT Blob vào phiên
+//                                                    gửi của ứng dụng ở 127.0.0.1, không qua chrome.downloads)
 // Trang → worker:
 //   engine.event {jobId, ev: "progress"|"log"|"done"|"failed", ...}
 //   engine.hosts {jobId, hosts} (chờ trả lời: worker gắn Referer/Origin cho các host này rồi mới tải)
@@ -52,6 +54,20 @@ async function run(jobId, kind, job) {
   }
 }
 
+/** Gửi Blob đã dựng vào thư mục tạm của phiên gửi (máy chủ của ứng dụng, chỉ nhận từ 127.0.0.1). */
+async function upload(blobUrl, url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" || u.hostname !== "127.0.0.1") return { ok: false, status: 0 };
+    const blob = await (await fetch(blobUrl)).blob();
+    const r = await fetch(u.href, { method: "PUT", body: blob, headers: { "Content-Type": "application/octet-stream" } });
+    return { ok: r.status === 201, status: r.status };
+  } catch (e) {
+    console.warn("[engine] upload", e);
+    return { ok: false, status: 0 };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.target !== "offscreen" || sender.id !== chrome.runtime.id) return false;
   switch (msg.type) {
@@ -76,6 +92,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case "engine.active":
       sendResponse({ jobIds: [...running.keys()] });
       break;
+    case "engine.upload":
+      upload(msg.blobUrl, msg.url).then(sendResponse);
+      return true;   // trả lời sau
     default:
       return false;
   }

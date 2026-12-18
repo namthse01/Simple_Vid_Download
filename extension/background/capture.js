@@ -72,7 +72,7 @@ globalThis.dcdDebug = async (tabId) => {
 
 function onBeforeRequest(d) {
   if (d.tabId < 0) return;
-  const url = sn.stripRange(d.url);
+  const url = sn.streamUrl(d.url, d.frameId);
   let kind = sn.kindFromUrl(url);
   if (!kind) {
     // link không đuôi đã nhận được nhờ Content-Type trước đó: vẫn phải đếm hoạt động của nó
@@ -139,7 +139,7 @@ const DIAG_CT = /video|audio|mpegurl|dash|octet-stream|text\/plain|binary/i;
 
 function onHeadersReceived(d) {
   if (d.tabId < 0) return;
-  const url = sn.stripRange(d.url);
+  const url = sn.streamUrl(d.url, d.frameId);
   const ct = header(d.responseHeaders, "content-type");
   const kindCt = sn.kindFromContentType(ct);
   const known = tabState.findByUrl(d.tabId, url);

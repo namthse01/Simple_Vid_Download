@@ -35,6 +35,29 @@ test("parseMaster: chất lượng, link tương đối, tiếng riêng", () => 
   assert.equal(H.pickAudio(m, m.variants[0]), null);
 });
 
+test("phoneCodecs: chỉ H.264 + AAC / MP3; rỗng = không biết → được", () => {
+  assert.equal(H.phoneCodecs(""), true);
+  assert.equal(H.phoneCodecs("avc1.640028,mp4a.40.2"), true);
+  assert.equal(H.phoneCodecs("avc3.4d401f, mp4a.40.5"), true);
+  assert.equal(H.phoneCodecs("mp4a.69"), true);
+  assert.equal(H.phoneCodecs("hvc1.2.4.L123.B0,mp4a.40.2"), false);
+  assert.equal(H.phoneCodecs("avc1.640028,ec-3"), false);
+  assert.equal(H.phoneCodecs("av01.0.08M.08"), false);
+  assert.equal(H.phoneCodecs("avc1.640028,opus"), false);
+});
+
+test("pickVariant compat (điện thoại): ưu tiên bản H.264 dù HEVC cao hơn", () => {
+  const vs = [
+    { url: "hevc", height: 2160, bandwidth: 9e6, codecs: "hvc1.2.4.L150.B0,mp4a.40.2" },
+    { url: "h264-1080", height: 1080, bandwidth: 6e6, codecs: "avc1.640028,mp4a.40.2" },
+    { url: "h264-720", height: 720, bandwidth: 3e6, codecs: "avc1.4d401f,mp4a.40.2" },
+  ];
+  assert.equal(H.pickVariant(vs, 0).url, "hevc");
+  assert.equal(H.pickVariant(vs, 0, { compat: true }).url, "h264-1080");
+  assert.equal(H.pickVariant(vs, 720, { compat: true }).url, "h264-720");
+  assert.equal(H.pickVariant([vs[0]], 0, { compat: true }).url, "hevc", "không có H.264 → vẫn lấy bản có");
+});
+
 test("pickVariant: cao nhất không vượt giới hạn; không có thì lấy thấp nhất", () => {
   const { variants } = H.parseMaster(MASTER, "https://x/");
   assert.equal(H.pickVariant(variants, 0).height, 1080);

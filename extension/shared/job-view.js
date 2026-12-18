@@ -11,6 +11,7 @@ const STAGE_KEY = {
   merging: "merging",
   dlSegments: "stageSegments",
   dlFile: "stageDownloading",
+  phoneSending: "stagePhoneUpload",
   dlVideo: "dlVideo",
   dlAudio: "dlAudio",
   mergeAv: "mergeAv",
@@ -86,7 +87,8 @@ function button(textKey, onClick, cls = "small") {
  * Phần tử .job cho một tác vụ.
  * @param {Object} snap JobSnapshot (+ engine)
  * @param {{send: (msg: Object) => Promise<Object>, onLog?: (snap) => void, onError?: (code: string) => void,
- *          compact?: boolean}} ctx
+ *          compact?: boolean, phone?: boolean, onShowQr?: (o: {jobId?: string, sessionId?: string}) => void}} ctx
+ *   phone: hiện nút 📱 Gửi sang điện thoại; onShowQr: mở khung mã QR (shared/phone-panel.js)
  */
 export function renderJob(snap, ctx) {
   const box = el("div", "job");
@@ -97,6 +99,15 @@ export function renderJob(snap, ctx) {
   if (snap.state === "failed" || snap.state === "interrupted") meta.classList.add("bad");
   if (snap.state === "done") meta.classList.add("ok");
   box.append(meta);
+
+  // Tải về điện thoại (spec 002): đang gửi → đã gửi, bản trên máy đã xoá / đã giữ lại
+  const ph = snap.phone;
+  if (ph) {
+    const key = !ph.ended ? "phoneSending" : ph.kept ? "phoneKept" : "phoneSentDeleted";
+    box.append(el("div", "meta phone", "📱 " + t(key)));
+  }
+  // uploaded: file đã gửi thẳng vào thư mục tạm của ứng dụng (không có trong Tải xuống) → không có nút mở
+  const fileGone = !!(ph && ((ph.ended && !ph.kept) || ph.uploaded));
 
   if (!isFinal(snap.state)) {
     const bar = el("div", "bar");
@@ -109,13 +120,24 @@ export function renderJob(snap, ctx) {
 
   const act = el("div", "actions");
   const run = (msg) => ctx.send(msg).then((r) => { if (r?.error) ctx.onError?.(r.error); });
+  // phiên gửi sang điện thoại còn mở → mở lại mã QR (ứng dụng chạy ngầm, không có cửa sổ)
+  if (ph && !ph.ended && ctx.onShowQr) {
+    act.append(button("showQr", () => ctx.onShowQr({ jobId: snap.jobId }), "small primary"));
+  }
   if (!isFinal(snap.state)) {
     if (snap.live) act.append(button("jobStop", () => run({ type: "job.stop", jobId: snap.jobId })));
     act.append(button("jobCancel", () => run({ type: "job.cancel", jobId: snap.jobId }), "small danger"));
   } else {
-    if (snap.state === "done") {
+    if (snap.state === "done" && !fileGone) {
       act.append(button("openVideo", () => run({ type: "file.open", jobId: snap.jobId }), "small primary"));
       act.append(button("jobReveal", () => run({ type: "file.reveal", jobId: snap.jobId })));
+      if (ctx.phone) {
+        act.append(button("sendToPhone", async () => {
+          const r = await ctx.send({ type: "phone.send", jobId: snap.jobId });
+          if (r?.error) ctx.onError?.(r.error);
+          else ctx.onShowQr?.({ sessionId: r?.sessionId || "" });
+        }));
+      }
     }
     if (NEEDS_APP_CODES.includes(snap.errorCode)) {
       act.append(button("getApp", () => openInstaller(), "small primary"));

@@ -44,4 +44,8 @@ public static class ErrorCodes
     public const string FileGone = "FILE_GONE";
     public const string DownloadFailed = "DOWNLOAD_FAILED";
     public const string Cancelled = "CANCELLED";
+    // gửi sang điện thoại (spec 002)
+    public const string AppOutdated = "APP_OUTDATED";
+    public const string SessionGone = "SESSION_GONE";
+    public const string UnsupportedFormat = "UNSUPPORTED_FORMAT";
 }

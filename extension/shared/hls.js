@@ -66,11 +66,23 @@ export function parseMaster(text, baseUrl) {
 }
 
 /**
+ * Chuỗi CODECS (HLS / DASH) mà điện thoại nào cũng phát: hình H.264 (avc1/avc3), tiếng AAC (mp4a.40.*)
+ * hoặc MP3 (mp4a.69 / mp4a.6B). Rỗng = không biết → coi như được.
+ */
+export function phoneCodecs(codecs) {
+  if (!codecs) return true;
+  return codecs.split(",").map((c) => c.trim()).filter(Boolean)
+    .every((c) => /^(avc[13](\.|$)|mp4a\.40(\.|$)|mp4a\.(69|6b)$)/i.test(c));
+}
+
+/**
  * Chọn chất lượng: cao nhất mà không vượt maxHeight (0 = không giới hạn). Không có bản nào đủ thấp
  * thì lấy bản thấp nhất. Bản không ghi độ phân giải xếp theo bitrate.
  */
-export function pickVariant(variants, maxHeight = 0) {
+export function pickVariant(variants, maxHeight = 0, { compat = false } = {}) {
   if (!variants?.length) return null;
+  // tải cho điện thoại: có bản H.264 + AAC thì chỉ xét các bản đó (HEVC / AV1 / Opus nhiều máy không phát)
+  if (compat && variants.some((v) => phoneCodecs(v.codecs))) variants = variants.filter((v) => phoneCodecs(v.codecs));
   const score = (v) => v.height * 1e9 + v.bandwidth;
   const sorted = [...variants].sort((a, b) => score(b) - score(a));
   if (!maxHeight) return sorted[0];

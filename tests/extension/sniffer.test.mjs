@@ -123,3 +123,25 @@ test("cleanPageTitle: bỏ số thông báo đầu tiêu đề tab", () => {
   assert.equal(S.cleanPageTitle("Video (2024) hay"), "Video (2024) hay");
   assert.equal(S.cleanPageTitle(""), "");
 });
+
+test("streamUrl: mọi khúc YouTube của một khung gom về một dòng", () => {
+  const chunks = [
+    "https://rr14---sn-xyz.googlevideo.com/videoplayback?expire=1&id=o-AB&itag=399&range=0-1000&rn=1&rbuf=0",
+    "https://rr14---sn-xyz.googlevideo.com/videoplayback?expire=1&id=o-AB&itag=251&mime=audio%2Fwebm&range=0-500&rn=2",
+    "https://rr3---sn-abc.googlevideo.com/videoplayback?expire=1&id=o-AB&itag=399&range=1001-90000&rn=3&rbuf=4000",
+    "https://rr3---sn-abc.googlevideo.com/videoplayback?sabr=1&rqh=1&rn=4&alr=yes",
+  ];
+  const keys = new Set(chunks.map((u) => S.streamUrl(u, 0)));
+  assert.equal(keys.size, 1);
+  const k = [...keys][0];
+  assert.equal(S.isPageOnlyStream(k), true, "vẫn là luồng YouTube (tải theo mã video trang)");
+  assert.equal(S.kindFromUrl(k), S.MP4);
+  assert.equal(S.looksLikeAudio(k), false, "khúc tiếng không thành dòng AUDIO riêng");
+  assert.notEqual(S.streamUrl(chunks[0], 5), k, "YouTube nhúng ở iframe khác là dòng khác");
+});
+
+test("streamUrl: link thường chỉ stripRange", () => {
+  const fb = "https://video.xx.fbcdn.net/v/a.mp4?bytestart=0&byteend=99&x=1";
+  assert.equal(S.streamUrl(fb, 3), S.stripRange(fb));
+  assert.equal(S.streamUrl("https://a.com/x.m3u8", 0), "https://a.com/x.m3u8");
+});
