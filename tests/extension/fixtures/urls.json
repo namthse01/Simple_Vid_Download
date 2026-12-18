@@ -1,0 +1,141 @@
+{
+  "_comment": "URL mẫu TỔNG HỢP (không có token thật) cho sniffer.js / selection.js. Kết quả mong đợi viết tay theo quy tắc của MediaSniffer.cs — sửa C# thì sửa cả ở đây. efg = base64url của JSON Facebook.",
+  "streams": [
+    {
+      "name": "Facebook DASH hình 720p, khúc byte giữa URL",
+      "url": "https://video.xx.fbcdn.net/v/t42.1790-2/123_n.mp4?_nc_cat=1&efg=eyJ2ZW5jb2RlX3RhZyI6ImRhc2hfdnA5LWJhc2ljLWdlbjJfNzIwcCIsInZpZGVvX2lkIjoiMTIzNDU2Nzg5MDEyMyIsImR1cmF0aW9uX3MiOjMxLjV9&bytestart=0&byteend=999&oh=abc",
+      "expect": {
+        "stripped": "https://video.xx.fbcdn.net/v/t42.1790-2/123_n.mp4?_nc_cat=1&efg=eyJ2ZW5jb2RlX3RhZyI6ImRhc2hfdnA5LWJhc2ljLWdlbjJfNzIwcCIsInZpZGVvX2lkIjoiMTIzNDU2Nzg5MDEyMyIsImR1cmF0aW9uX3MiOjMxLjV9&oh=abc",
+        "skip": false, "kind": "MP4", "note": "720p", "videoId": "1234567890123", "durationSec": 31.5,
+        "progressive": false, "audio": false, "rangeLength": 1000, "substantial": false
+      }
+    },
+    {
+      "name": "Facebook DASH tiếng, khúc byte ở tham số đầu",
+      "url": "https://video.xx.fbcdn.net/v/t42.1790-2/456_n.mp4?bytestart=0&byteend=20000&efg=eyJ2ZW5jb2RlX3RhZyI6ImRhc2hfbG5faGVhYWNfdmJyM19hdWRpbyIsInZpZGVvX2lkIjoiMTIzNDU2Nzg5MDEyMyIsImR1cmF0aW9uX3MiOjMxLjV9",
+      "expect": {
+        "stripped": "https://video.xx.fbcdn.net/v/t42.1790-2/456_n.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6ImRhc2hfbG5faGVhYWNfdmJyM19hdWRpbyIsInZpZGVvX2lkIjoiMTIzNDU2Nzg5MDEyMyIsImR1cmF0aW9uX3MiOjMxLjV9",
+        "skip": false, "kind": "AUDIO", "note": "", "videoId": "1234567890123", "durationSec": 31.5,
+        "progressive": false, "audio": true, "rangeLength": 20001, "substantial": true
+      }
+    },
+    {
+      "name": "Facebook trọn bộ (progressive) 360p",
+      "url": "https://video.xx.fbcdn.net/o1/v/t2/f2/m69/AQN.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5GQUNFQk9PSy4uQzMuMzYwLnN2ZV9zZCIsInhwdl9hc3NldF9pZCI6Ijk4NzY1NDMyMTA5ODciLCJkdXJhdGlvbl9zIjozMS41fQ&_nc_ht=x",
+      "expect": {
+        "stripped": "https://video.xx.fbcdn.net/o1/v/t2/f2/m69/AQN.mp4?efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5GQUNFQk9PSy4uQzMuMzYwLnN2ZV9zZCIsInhwdl9hc3NldF9pZCI6Ijk4NzY1NDMyMTA5ODciLCJkdXJhdGlvbl9zIjozMS41fQ&_nc_ht=x",
+        "skip": false, "kind": "MP4", "note": "360p trọn bộ", "videoId": "9876543210987", "durationSec": 31.5,
+        "progressive": true, "audio": false, "rangeLength": -1, "substantial": true
+      }
+    },
+    {
+      "name": "YouTube googlevideo (không có đuôi file)",
+      "url": "https://rr3---sn-abc.googlevideo.com/videoplayback?expire=1&itag=22",
+      "expect": {
+        "stripped": "https://rr3---sn-abc.googlevideo.com/videoplayback?expire=1&itag=22",
+        "skip": false, "kind": "MP4", "note": "", "videoId": "", "durationSec": 0,
+        "progressive": false, "audio": false, "rangeLength": -1, "substantial": true
+      }
+    },
+    {
+      "name": "HLS master",
+      "url": "https://cdn.example.com/hls/master.m3u8?token=x",
+      "expect": { "stripped": "https://cdn.example.com/hls/master.m3u8?token=x", "skip": false, "kind": "HLS",
+                  "note": "", "videoId": "", "durationSec": 0, "progressive": false, "audio": false }
+    },
+    {
+      "name": "DASH manifest",
+      "url": "https://cdn.example.com/dash/manifest.mpd",
+      "expect": { "stripped": "https://cdn.example.com/dash/manifest.mpd", "skip": false, "kind": "DASH",
+                  "note": "", "videoId": "", "durationSec": 0, "progressive": false, "audio": false }
+    },
+    {
+      "name": "Video phát qua script .php?file=",
+      "url": "https://phim.example.vn/remote_control.php?file=abc.mp4",
+      "expect": { "stripped": "https://phim.example.vn/remote_control.php?file=abc.mp4", "skip": false, "kind": "MP4",
+                  "note": "", "videoId": "", "durationSec": 0, "progressive": false, "audio": false }
+    },
+    {
+      "name": "Mảnh HLS .ts",
+      "url": "https://cdn.example.com/hls/720/index12.ts?x=1",
+      "expect": { "stripped": "https://cdn.example.com/hls/720/index12.ts?x=1", "skip": true, "skipNoAdFilter": true }
+    },
+    {
+      "name": "Mảnh DASH .m4s",
+      "url": "https://cdn.example.com/dash/stream0-00012.m4s",
+      "expect": { "stripped": "https://cdn.example.com/dash/stream0-00012.m4s", "skip": true, "skipNoAdFilter": true }
+    },
+    {
+      "name": "Mảnh đặt tên seg-12 (dù đuôi .mp4)",
+      "url": "https://cdn.example.com/video/seg-12.mp4",
+      "expect": { "stripped": "https://cdn.example.com/video/seg-12.mp4", "skip": true, "skipNoAdFilter": true }
+    },
+    {
+      "name": "/cdn-cgi/",
+      "url": "https://site.example.com/cdn-cgi/challenge-platform/h/b/video.mp4",
+      "expect": { "stripped": "https://site.example.com/cdn-cgi/challenge-platform/h/b/video.mp4", "skip": true, "skipNoAdFilter": true }
+    },
+    {
+      "name": "Quảng cáo doubleclick",
+      "url": "https://ad.doubleclick.net/ddm/clk/video.mp4",
+      "expect": { "stripped": "https://ad.doubleclick.net/ddm/clk/video.mp4", "skip": true, "skipNoAdFilter": false, "kind": "MP4" }
+    },
+    {
+      "name": "Quảng cáo vietadx",
+      "url": "https://cdn.vietadx.vn/media/preroll.mp4",
+      "expect": { "stripped": "https://cdn.vietadx.vn/media/preroll.mp4", "skip": true, "skipNoAdFilter": false, "kind": "MP4" }
+    },
+    {
+      "name": "Quảng cáo theo tên miền AdBlock.cs (taboola)",
+      "url": "https://vid.taboola.com/clip/x.mp4",
+      "expect": { "stripped": "https://vid.taboola.com/clip/x.mp4", "skip": true, "skipNoAdFilter": false, "kind": "MP4" }
+    },
+    {
+      "name": "Trang nhúng Blogger",
+      "url": "https://www.blogger.com/video.g?token=x",
+      "expect": { "stripped": "https://www.blogger.com/video.g?token=x", "skip": false, "kind": "EMBED",
+                  "note": "", "videoId": "", "durationSec": 0, "progressive": false, "audio": false, "embed": true }
+    }
+  ],
+  "ranges": [
+    { "url": "https://cdn.example.com/v/movie.mp4", "header": "bytes=0-1023", "length": 1024, "substantial": false },
+    { "url": "https://cdn.example.com/v/movie.mp4", "header": "bytes=0-", "length": -1, "substantial": true },
+    { "url": "https://cdn.example.com/v/movie.mp4", "header": "bytes=1048576-2097151", "length": 1048576, "substantial": true },
+    { "url": "https://cdn.example.com/v/movie.mp4", "header": "", "length": -1, "substantial": true },
+    { "url": "https://x.fbcdn.net/v.mp4?bytestart=100&byteend=16483", "header": "bytes=0-1", "length": 16384, "substantial": true },
+    { "url": "https://x.fbcdn.net/v.mp4?bytestart=500&byteend=100", "header": "", "length": 0, "substantial": false }
+  ],
+  "contentTypes": [
+    { "ct": "application/vnd.apple.mpegurl", "kind": "HLS" },
+    { "ct": "application/x-mpegURL; charset=utf-8", "kind": "HLS" },
+    { "ct": "application/dash+xml", "kind": "DASH" },
+    { "ct": "video/mp4", "kind": "MP4" },
+    { "ct": "Video/webm", "kind": "MP4" },
+    { "ct": "audio/mp4", "kind": null },
+    { "ct": "text/html", "kind": null },
+    { "ct": "", "kind": null }
+  ],
+  "pages": [
+    {
+      "name": "Story Facebook: mã giấu trong base64",
+      "url": "https://www.facebook.com/stories/123/UzpfSVNDOjQ1NDkzNjU5NTg2MzEyNTI=",
+      "ids": ["4549365958631252"]
+    },
+    {
+      "name": "Video Facebook thường: mã số dài thẳng trong đường dẫn",
+      "url": "https://www.facebook.com/watch/?v=1234567890123",
+      "ids": ["1234567890123"]
+    },
+    {
+      "name": "Không có mã",
+      "url": "https://www.example.com/videos/abc",
+      "ids": []
+    }
+  ],
+  "fileNames": [
+    { "in": "Phim: \"Hay\" <tập 1> | 100% vui?", "out": "Phim Hay tập 1 100 vui" },
+    { "in": "   a/b\\c   d   ", "out": "a b c d" },
+    { "in": "", "out": "" },
+    { "in": "   ", "out": "" }
+  ]
+}

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>DCDownload</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <style>
+    main { max-width: 680px; margin: 0 auto; padding: 24px 20px 40px; display: flex; flex-direction: column; gap: 14px; }
+    header h1 { margin: 0; font-size: 20px; }
+    ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
+    h2 { margin: 0 0 8px; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="row">
+      <img src="../icons/icon-48.png" width="32" height="32" alt="">
+      <h1 class="grow" data-t="welTitle"></h1>
+      <select id="language" aria-label="language">
+        <option value="vi">Tiếng Việt</option>
+        <option value="en">English</option>
+      </select>
+    </header>
+
+    <div class="notice info" data-t="welLoaded"></div>
+
+    <section class="card">
+      <ol>
+        <li data-t="welUse1"></li>
+        <li data-t="welUse2"></li>
+        <li data-t="welUse3"></li>
+      </ol>
+    </section>
+
+    <section class="card" id="appCard">
+      <h2 data-t="welAppTitle"></h2>
+      <div class="muted" data-t="welApp"></div>
+      <div class="row" style="margin-top: 10px">
+        <button id="getApp" class="primary" data-t="getApp"></button>
+        <span id="appState" class="muted"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 data-t="welLimitsTitle"></h2>
+      <div class="muted pre" data-t="welLimits"></div>
+    </section>
+
+    <div class="row">
+      <a href="../options/options.html" data-t="popSettings"></a>
+      <a href="../jobs/jobs.html" data-t="popOpenJobs"></a>
+    </div>
+  </main>
+  <script type="module" src="welcome.js"></script>
+</body>
+</html>

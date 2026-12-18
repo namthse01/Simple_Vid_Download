@@ -13,13 +13,13 @@ browser extension — including the part where it sniffs the video out of a page
 
 | | Cách làm |
 |---|---|
-| **1. File cài đặt** *(dễ nhất)* | Tải **`DCDownload-Setup.exe`** ở [Releases](https://github.com/namthse01/Simple_Vid_Download/releases) → nháy đúp → bấm **Cài đặt** |
+| **1. File cài đặt** *(dễ nhất)* | Tải **`DCDownload-Setup.exe`** ở [Releases](https://github.com/namthse01/Simple_Vid_Download/releases) → **nháy đúp là xong** (tự cài, tự tải engine) |
 | **2. Bản chạy ngay** | Tải **`DCDownload-portable.zip`** → giải nén → chạy `DCDownload.exe` |
 | **3. Từ mã nguồn** | `git clone` repo này → chạy `setup.ps1` *(cần .NET SDK 10)* |
 
-Cách 1 và 2 **không cần cài .NET, Python hay gì khác**. Chỉ Windows 10/11.
+Cách 1 và 2 **không cần cài .NET, Python hay gì khác**. Chỉ Windows 10/11. Muốn chọn thư mục hay bỏ công cụ AI thì chạy `DCDownload-Setup.exe /custom`.
 
-<sub>**EN** — 1: grab `DCDownload-Setup.exe` from Releases, double-click, hit install. 2: unzip
+<sub>**EN** — 1: grab `DCDownload-Setup.exe` from Releases and double-click — that is the whole install (`/custom` to pick options). 2: unzip
 `DCDownload-portable.zip` and run `DCDownload.exe`. 3: clone and run `setup.ps1` (needs .NET SDK 10).
 Options 1 and 2 need nothing pre-installed.</sub>
 
@@ -43,8 +43,11 @@ traffic and grabs the stream URL out of pages yt-dlp doesn't know how to parse.
 
 ### Just want to use it? Run the installer
 
-Grab **`DCDownload-Setup.exe`**, double-click, pick a folder, done. It puts the app in place, pulls
-the engines down with a progress bar, and adds Start Menu and Desktop shortcuts. The app then shows
+Grab **`DCDownload-Setup.exe`** and double-click it. That is all: it starts installing on its own,
+puts the app in place, pulls the engines down with a progress bar, registers the app for the
+browser extension, adds Start Menu and Desktop shortcuts, and opens the browser page where the extension is loaded. A **Cancel** button stops it midway.
+Run it again later to update in place. To pick the folder or skip AI upscaling, start it with
+`DCDownload-Setup.exe /custom`. The app then shows
 up in Windows' *Installed apps* list like any other program, so you can remove it from there.
 
 The target machine needs **nothing** installed first — no .NET, no Python. The setup carries the
@@ -52,7 +55,7 @@ whole app (including the .NET runtime) inside it.
 
 - Installer size: ~118 MB · downloads ~250 MB of engines during install · ~615 MB once installed
 - Installs per-user into `%LOCALAPPDATA%\Programs\DCDownload`, so it never asks for admin rights
-- The AI upscaling tool (+51 MB) is a checkbox — untick it if you do not want it
+- The AI upscaling tool (+51 MB) is included; `/custom` lets you untick it
 
 To build the installer yourself:
 
@@ -61,7 +64,12 @@ powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
 It publishes the app self-contained, embeds it into the setup program, and writes
-`dist\DCDownload-Setup.exe`.
+`dist\DCDownload-Setup.exe` and `dist\DCDownload-portable.zip`.
+
+**Releases are built by GitHub Actions.** Push a tag such as `v2.2.0`
+(`git tag v2.2.0; git push origin v2.2.0`) and `.github/workflows/release.yml` runs the extension
+tests, downloads the engines (`tools/get-engines.ps1`), runs `build-installer.ps1` and attaches the
+two files to a GitHub Release. It can also be started by hand from the *Actions* tab.
 
 ### Build and install (once, after cloning)
 
@@ -158,6 +166,64 @@ iframes** (many video sites embed a player from another domain), and it recognis
 **Content-Type**, so URLs with no `.mp4` or `.m3u8` extension still get caught. Ad hosts and
 individual stream segments are filtered out of the list.
 
+### Browser extension (Chrome, Edge, Cốc Cốc, Brave…)
+
+The `extension\` folder is a Manifest V3 extension that does Capture mode inside **your own
+browser**, with the session you are already logged into. It downloads **by itself**: the app is
+only needed for YouTube.
+
+**Install** (it is not on the Chrome Web Store, on purpose): the installer already connects the app
+to the browser, opens the browser's `chrome://extensions` page and copies the extension folder's
+path. Two clicks are left: turn on *Developer mode*, then **Load unpacked** → `Ctrl+V` →
+*Select Folder*. The app's **Install browser extension** button does the same later, and a
+reinstall does not reopen the page once the extension is loaded. The extension is optional:
+pasting a link into the app downloads YouTube and the other sites too.
+
+**Use it:** play the video, click the DCDownload icon and pick a line from the list, then press
+**Download**. The badge shows how many videos it caught. A **Download** button also appears on
+top of videos, and you can right-click a video or a link. The default shortcut is `Alt+Shift+D`.
+Progress and history are on the *Jobs* page. Files go to `Downloads\DCDownload\`.
+
+| Source | How it is downloaded |
+|---|---|
+| MP4 / WebM file | straight through the browser's downloader; if the server checks the Referer, the extension fetches it itself |
+| HLS (`.m3u8`): AES-128, separate audio, fMP4 or MPEG-TS, livestreams | fetched segment by segment (6 at a time), decrypted, MPEG-TS converted to MP4, audio merged in |
+| DASH (`.mpd`): SegmentTemplate / Timeline, SegmentList, SegmentBase | best rendition up to the chosen quality, plus audio, merged into one MP4 |
+| Facebook / Instagram, video and audio split | both streams downloaded and merged |
+| YouTube (videos, Shorts, embeds, live) | handed to the **DCDownload app** (yt-dlp) when it is installed; YouTube blocks downloading from inside the browser |
+| DRM (Netflix, Disney+, bought/rented YouTube films), live DASH | not possible, the extension says so |
+
+It also finds videos that sites try to hide:
+- playlists served under fake extensions (`.png`, `.txt`, no extension), base64-encoded playlists
+  and `.mpd` manifests, all recognised by their content;
+- stream links inside JSON API responses;
+- playlists the page builds itself (`blob:` / `data:`);
+- `.ts` segments with a fake image header in front;
+- players inside iframes from other domains.
+
+Streams from ad hosts stay in the list marked **"ad?"**. They are never picked automatically
+while a real video exists.
+
+**YouTube needs the app.** YouTube blocks downloading from inside the browser, so the extension
+hands YouTube links to the app over native messaging and the file is saved in the app's download
+folder. If the app is missing, the popup says so and shows a **Get the DCDownload app** button that
+downloads the installer. When building from source, run `app\DCDownload.exe --register-host` once.
+
+**Privacy:** the extension never reads your cookies. Requests carry the browser's own session.
+The page's Referer lives only in in-memory session rules and is never written to disk or to logs.
+
+**Something isn't caught?** Open `chrome://extensions` → DCDownload → *service worker*, and type
+`dcdDebug()` in that console while the tab is open. It lists what was taken, what was skipped
+and why, and responses that looked like media but weren't recognised.
+
+**Developing:** plain ES modules, no bundler. Reload the extension after editing. The pure logic
+(link sniffing, stream selection, HLS/DASH parsers, MP4 merge, YouTube format choice, a full engine
+run against a fake network) is covered by Node tests:
+
+```powershell
+npm test        # Node >= 22
+```
+
 ### AI upscaling — and when it is actually worth it
 
 First, the distinction that matters: if a site already offers 1080p and you ended up with 360p, you
@@ -223,6 +289,14 @@ Simple_Vid_Download\
 │     ├─ WebViewHeaders.cs       ← reads Referer / Cookie / User-Agent
 │     ├─ AppPaths.cs             ← locates bin\ and the working folders
 │     └─ Settings.cs             ← remembers folder + quality
+├─ extension\                    ← browser extension (Manifest V3, plain ES modules)
+│  ├─ background\                ← service worker: catching streams, jobs, YouTube → app bridge
+│  ├─ offscreen\engine.js        ← in-browser download engine (HLS / DASH / merge)
+│  ├─ content\                   ← overlay button, disguised-stream detection
+│  └─ popup\ jobs\ options\      ← extension pages
+├─ tests\extension\              ← Node tests for the extension (npm test)
+├─ tools\                        ← engine download (get-engines.ps1), extension key/ID, icons, nm-ping.ps1
+├─ .github\workflows\release.yml ← tag v* → build + GitHub Release
 ├─ setup.ps1                     ← downloads engines, builds, makes the shortcut
 ├─ app\                          ← build output, DCDownload.exe (not in git)
 ├─ bin\                          ← yt-dlp, ffmpeg, ffprobe, deno (not in git)
@@ -262,8 +336,10 @@ và chộp link stream ngay cả với những trang yt-dlp không đọc đư�
 
 ### Chỉ muốn dùng thôi? Chạy file cài đặt
 
-Lấy file **`DCDownload-Setup.exe`**, nháy đúp, chọn thư mục, xong. Nó tự đặt app vào chỗ, tải engine
-kèm thanh tiến độ, tạo shortcut ở Start Menu và Desktop. Sau đó app hiện trong danh sách *Ứng dụng đã
+Lấy file **`DCDownload-Setup.exe`** rồi nháy đúp. Vậy là xong: nó tự bắt đầu cài, đặt app vào chỗ,
+tải engine kèm thanh tiến độ, nối app với trình duyệt, tạo shortcut ở Start Menu và Desktop, rồi
+mở sẵn trang nạp tiện ích của trình duyệt. Nút **Huỷ** dừng giữa chừng được. Chạy lại lần nữa để cập nhật đè lên bản cũ. Muốn chọn thư
+mục hay bỏ công cụ AI thì chạy `DCDownload-Setup.exe /custom`. Sau đó app hiện trong danh sách *Ứng dụng đã
 cài* của Windows như mọi phần mềm khác, muốn gỡ thì gỡ ngay ở đó.
 
 Máy nhận **không cần cài gì trước** — không .NET, không Python. File cài mang sẵn cả app lẫn .NET
@@ -271,7 +347,7 @@ runtime bên trong.
 
 - File cài ~118 MB · lúc cài tải thêm ~250 MB engine · cài xong chiếm ~615 MB
 - Cài theo người dùng vào `%LOCALAPPDATA%\Programs\DCDownload` nên **không cần quyền admin**
-- Công cụ nâng cấp AI (+51 MB) là một ô tick — không cần thì bỏ tick
+- Công cụ nâng cấp AI (+51 MB) được cài kèm; dùng `/custom` nếu muốn bỏ
 
 Muốn tự đóng gói file cài:
 
@@ -279,7 +355,13 @@ Muốn tự đóng gói file cài:
 powershell -ExecutionPolicy Bypass -File build-installer.ps1
 ```
 
-Script build app kèm sẵn runtime, nhúng vào trình cài, rồi xuất ra `dist\DCDownload-Setup.exe`.
+Script build app kèm sẵn runtime, nhúng vào trình cài, rồi xuất ra `dist\DCDownload-Setup.exe` và
+`dist\DCDownload-portable.zip`.
+
+**Bản phát hành do GitHub Actions build.** Đẩy một tag như `v2.2.0`
+(`git tag v2.2.0; git push origin v2.2.0`) là `.github/workflows/release.yml` chạy test tiện ích, tải
+engine (`tools/get-engines.ps1`), chạy `build-installer.ps1` rồi gắn hai file vào một GitHub Release.
+Cũng có thể chạy tay ở tab *Actions*.
 
 ### Cài đặt cho người sửa code (sau khi clone)
 
@@ -369,6 +451,63 @@ domain** (rất nhiều trang phim nhúng player từ domain khác), và nhận 
 **Content-Type** nên link không có đuôi `.mp4`/`.m3u8` vẫn tóm được. Host quảng cáo và các mảnh
 stream lẻ bị lọc khỏi danh sách.
 
+### Tiện ích trình duyệt (Chrome, Edge, Cốc Cốc, Brave…)
+
+Thư mục `extension\` là một tiện ích Manifest V3. Nó làm việc của chế độ bắt video ngay trong
+**trình duyệt của bạn**, với phiên bạn đang đăng nhập, và **tự tải**, không cần app. Chỉ có YouTube
+là phải nhờ app.
+
+**Cài** (cố ý không đưa lên Chrome Web Store): file cài đặt đã nối app với trình duyệt, tự mở trang
+`chrome://extensions` và copy sẵn đường dẫn thư mục tiện ích. Chỉ còn 2 cú bấm: bật
+*Developer mode*, rồi **Load unpacked** → `Ctrl+V` → *Select Folder*. Nút **Cài tiện ích trình
+duyệt** trong app làm lại y như vậy bất cứ lúc nào; cài lại khi tiện ích đã có thì không mở trang nữa.
+Tiện ích là tuỳ chọn: dán link vào app vẫn tải được YouTube và các trang khác.
+
+**Dùng:** phát video, bấm biểu tượng DCDownload, chọn dòng trong danh sách rồi bấm **Tải xuống**.
+Số trên biểu tượng là số video bắt được. Ngoài ra có nút **Tải** nổi trên video, menu chuột phải
+trên video hoặc link, và phím tắt mặc định `Alt+Shift+D`. Tiến trình và lịch sử xem ở trang
+*Tác vụ*. File lưu vào `Downloads\DCDownload\`.
+
+| Nguồn | Cách tải |
+|---|---|
+| File MP4 / WebM | trình duyệt tải thẳng; máy chủ đòi Referer thì tiện ích tự tải |
+| HLS (`.m3u8`): AES-128, tiếng tách riêng, fMP4 hoặc MPEG-TS, livestream | tải từng mảnh (6 mảnh cùng lúc), giải mã, chuyển MPEG-TS sang MP4, ghép tiếng |
+| DASH (`.mpd`): SegmentTemplate / Timeline, SegmentList, SegmentBase | bản hình tốt nhất trong mức chất lượng đã chọn + tiếng, ghép thành một MP4 |
+| Facebook / Instagram tách hình – tiếng | tải cả hai rồi ghép |
+| YouTube (video, Shorts, video nhúng, live) | giao cho **app DCDownload** (yt-dlp) nếu đã cài, vì YouTube chặn tải ngay trong trình duyệt |
+| DRM (Netflix, Disney+, phim YouTube mua / thuê), DASH trực tiếp | không tải được, tiện ích báo rõ |
+
+Tiện ích còn bắt được video mà trang cố giấu:
+- playlist mang đuôi giả (`.png`, `.txt`, không đuôi), playlist mã hoá base64 và manifest `.mpd`,
+  nhận ra bằng nội dung;
+- link video nằm trong JSON của API;
+- playlist do trang tự dựng (`blob:` / `data:`);
+- mảnh `.ts` gắn phần đầu ảnh giả;
+- player nằm trong iframe của tên miền khác.
+
+Luồng từ host quảng cáo vẫn hiện, kèm chữ **"quảng cáo?"**, và không bao giờ tự được chọn khi
+còn video thật.
+
+**YouTube cần app.** YouTube chặn tải ngay trong trình duyệt, nên tiện ích chuyển link YouTube cho
+app qua native messaging, file lưu vào thư mục tải của app. Nếu máy chưa có app, popup báo và hiện
+nút **Tải ứng dụng DCDownload** để tải file cài đặt. Nếu tự build từ mã nguồn, chạy
+`app\DCDownload.exe --register-host` một lần.
+
+**Riêng tư:** tiện ích không đọc cookie; request tự mang phiên của trình duyệt. Referer của trang
+chỉ nằm trong quy tắc phiên (RAM), không ghi xuống đĩa hay log.
+
+**Không bắt được video?** Mở `chrome://extensions` → DCDownload → *service worker*, rồi gõ
+`dcdDebug()` trong console đó khi tab còn mở. Nó liệt kê link nào đã lấy, link nào bị bỏ và vì
+sao, và phản hồi nào trông giống video mà chưa nhận ra.
+
+**Sửa code:** ES module thuần, không bundler; sửa xong thì reload tiện ích. Phần logic thuần (nhận
+link, chọn luồng, đọc HLS / DASH, ghép MP4, chọn định dạng YouTube, chạy thử bộ máy tải với mạng
+giả) có test Node:
+
+```powershell
+npm test        # Node >= 22
+```
+
 ### Nâng cấp bằng AI — và khi nào thật sự đáng dùng
 
 Trước hết phải phân biệt: nếu trang web vốn có sẵn 1080p mà bạn lỡ tải 360p thì **không cần nâng cấp
@@ -430,6 +569,14 @@ Simple_Vid_Download\
 │     ├─ WebViewHeaders.cs       ← đọc Referer / Cookie / User-Agent
 │     ├─ AppPaths.cs             ← tìm bin\ và các thư mục làm việc
 │     └─ Settings.cs             ← nhớ thư mục lưu + chất lượng
+├─ extension\                    ← tiện ích trình duyệt (Manifest V3, ES module thuần)
+│  ├─ background\                ← service worker: bắt luồng, tác vụ, cầu nối YouTube → app
+│  ├─ offscreen\engine.js        ← bộ máy tải trong trình duyệt (HLS / DASH / ghép)
+│  ├─ content\                   ← nút tải nổi, nhận luồng bị ngụy trang
+│  └─ popup\ jobs\ options\      ← các trang của tiện ích
+├─ tests\extension\              ← test Node cho tiện ích (npm test)
+├─ tools\                        ← tải engine (get-engines.ps1), khoá / ID tiện ích, icon, nm-ping.ps1
+├─ .github\workflows\release.yml ← tag v* → build + GitHub Release
 ├─ setup.ps1                     ← tải engine, build, tạo shortcut
 ├─ app\                          ← bản build, DCDownload.exe (không đưa lên git)
 ├─ bin\                          ← yt-dlp, ffmpeg, ffprobe, deno (không đưa lên git)

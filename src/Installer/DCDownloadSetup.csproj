@@ -11,16 +11,22 @@
     <RootNamespace>DCDownloadSetup</RootNamespace>
     <Product>DCDownload Setup</Product>
     <AssemblyTitle>Cài đặt DCDownload</AssemblyTitle>
-    <Version>2.1.0</Version>
+    <Version>2.3.0</Version>
     <ApplicationIcon>..\SimpleVidDownload\appicon.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Mở trang chrome://extensions của trình duyệt: dùng chung với app -->
+    <Compile Include="..\SimpleVidDownload\Services\Companion\BrowserLauncher.cs" Link="BrowserLauncher.cs" />
     <Resource Include="..\SimpleVidDownload\appicon.ico" Link="appicon.ico" />
     <!-- Bản app tự chứa runtime, do build-installer.ps1 tạo ra trước khi build cái này -->
     <EmbeddedResource Include="payload\DCDownload.exe" Condition="Exists('payload\DCDownload.exe')">
       <LogicalName>payload.exe</LogicalName>
+    </EmbeddedResource>
+    <!-- Tiện ích trình duyệt (thư mục extension\ nén lại, giữ nguyên trường "key" của manifest) -->
+    <EmbeddedResource Include="payload\extension.zip" Condition="Exists('payload\extension.zip')">
+      <LogicalName>extension.zip</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
 

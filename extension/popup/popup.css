@@ -1,0 +1,28 @@
+body {
+  width: 440px;
+  max-height: 590px;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+}
+header { margin-bottom: 6px; }
+header h1 { margin: 0; }
+section { margin-top: 10px; }
+.controls { display: flex; flex-direction: column; gap: 6px; }
+.small-text { font-size: 12px; margin: 4px 0 0; }
+#streams { max-height: 190px; }
+#streams:empty { display: none; }
+#streams li.disabled { opacity: .6; }
+#streams li.ad { opacity: .75; }
+#streams li .need { color: var(--bad); }
+#streams li.chosen .need { color: var(--ink); }
+#download { padding: 7px 12px; font-size: 14px; }
+#downloadPhone { padding: 7px 10px; font-size: 13px; flex: 0 1 auto; white-space: nowrap; }
+.notice p { margin: 4px 0 0; }
+.notice button + button { margin-left: 6px; }
+.phone-link { align-self: flex-start; text-decoration: none; }
+.phone-link:hover { text-decoration: underline; }
+.phone-link.off { color: var(--muted); opacity: .6; cursor: default; text-decoration: none; }
+.qr { display: flex; justify-content: center; margin-top: 4px; }
+.qr svg { width: 220px; height: 220px; border-radius: 6px; }
+.center { text-align: center; justify-content: center; }
+body.qr-mode #streamsBox, body.qr-mode .controls, body.qr-mode #jobsBox, body.qr-mode #notice { display: none; }

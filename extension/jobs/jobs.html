@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>DCDownload</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="jobs.css">
+</head>
+<body>
+  <main>
+    <header class="row">
+      <img src="../icons/icon-48.png" width="28" height="28" alt="">
+      <h1 class="grow" data-t="jobsTitle"></h1>
+      <a href="../options/options.html" data-t="popSettings"></a>
+    </header>
+
+    <nav class="tabs">
+      <button id="tabQueue" class="tab active" data-t="jobsQueue"></button>
+      <button id="tabHistory" class="tab" data-t="jobsHistory"></button>
+    </nav>
+
+    <div id="notice" class="notice hidden"></div>
+
+    <section id="queuePane" class="card">
+      <div id="queue"></div>
+      <p id="queueEmpty" class="muted hidden" data-t="jobsEmpty"></p>
+    </section>
+
+    <section id="historyPane" class="card hidden">
+      <div class="row">
+        <input type="search" id="search" class="grow" data-t-placeholder="jobsSearch">
+        <button id="clearHistory" class="small danger" data-t="historyClear"></button>
+      </div>
+      <div id="history"></div>
+      <p id="historyEmpty" class="muted hidden" data-t="historyEmpty"></p>
+      <button id="historyMore" class="small hidden" data-t="logMore"></button>
+    </section>
+  </main>
+
+  <dialog id="logDialog">
+    <div class="row">
+      <h2 id="logTitle" class="grow"></h2>
+      <button id="logCopy" class="small" data-t="logCopy"></button>
+      <button id="logSave" class="small" data-t="logSave"></button>
+      <button id="logClose" class="small" data-t="logClose"></button>
+    </div>
+    <pre id="logText"></pre>
+    <div class="row">
+      <span id="logInfo" class="muted grow"></span>
+      <button id="logMore" class="small" data-t="logMore"></button>
+    </div>
+  </dialog>
+
+  <!-- 2.3.0: mã QR gửi sang điện thoại (ứng dụng chạy ngầm) -->
+  <dialog id="phoneDialog"><div id="phoneBox"></div></dialog>
+
+  <script src="../vendor/qrcode.js"></script>
+  <script type="module" src="jobs.js"></script>
+</body>
+</html>

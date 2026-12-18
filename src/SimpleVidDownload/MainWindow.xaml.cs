@@ -7,6 +7,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using SimpleVidDownload.Services;
+using SimpleVidDownload.Services.Jobs;
+using SimpleVidDownload.Services.Phone;
+using SimpleVidDownload.Services.Companion;
 
 namespace SimpleVidDownload;
 
@@ -23,21 +26,17 @@ public partial class MainWindow : Window
     /// <summary>Tiêu đề trang lúc bắt link — dùng làm tên file, vì link stream không mang tên.</summary>
     private string _capturedTitle = "";
 
-    /// <summary>Đang ghép hình + tiếng bằng ffmpeg (vài giây, không hủy được).</summary>
-    private bool _merging;
-
     /// <summary>File vừa tải xong — cho nút "Mở video". Rỗng nghĩa là chưa có gì để mở.</summary>
     private string _lastSavedPath = "";
 
-    /// <summary>Cho phép hủy khâu nâng cấp AI (khâu này có thể chạy rất lâu).</summary>
-    private CancellationTokenSource? _upscaleCts;
+    /// <summary>Lần tải đang chạy (tải / ghép / nâng cấp AI) — Cancel() là nút Hủy.</summary>
+    private CancellationTokenSource? _pipelineCts;
+
+    /// <summary>Pipeline đang ở khâu nâng cấp AI — thanh trạng thái hiện % và thời gian còn lại.</summary>
+    private bool _upscaling;
 
     /// <summary>Link vừa tải hỏng — để nút cứu cánh mở thẳng trang đó.</summary>
     private string _rescueUrl = "";
-
-    /// <summary>Quyết định sau khi dò nguồn: có cần chạy AI sau khi tải xong không, và lên bao nhiêu.</summary>
-    private bool _pendingUpscale;
-    private int _pendingUpscaleTarget;
 
     private static readonly SolidColorBrush GoBrush = new((Color)ColorConverter.ConvertFromString("#A6E3A1"));
     private static readonly SolidColorBrush BadBrush = new((Color)ColorConverter.ConvertFromString("#F38BA8"));
@@ -76,6 +75,7 @@ public partial class MainWindow : Window
         {
             SaveSettings();
             _runner?.Cancel();
+            _pipelineCts?.Cancel();
         };
     }
 
@@ -128,55 +128,6 @@ public partial class MainWindow : Window
         : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} phút"
         : $"{Math.Max(1, (int)t.TotalSeconds)} giây";
 
-    private async Task RunUpscaleAsync(string path, int target)
-    {
-        var info = await Upscaler.ProbeVideoAsync(path);
-        if (info is not null && info.Height >= target)
-        {
-            SetStatus(Loc.T("upSkip"));
-            return;
-        }
-
-        SetBusy(true);
-        Pb.IsIndeterminate = false;
-        Pb.Value = 0;
-        _upscaleCts = new CancellationTokenSource();
-
-        var reporter = new Progress<UpscaleProgress>(p =>
-        {
-            Pb.Value = p.Percent;
-            SetStatus(p.Stage switch
-            {
-                "split" => Loc.T("upSplit"),
-                "join" => Loc.T("upJoin"),
-                _ => string.Format(Loc.T("upBusy"),
-                        p.Percent.ToString("0"),
-                        p.Eta.HasValue ? FormatEta(p.Eta.Value) : "?")
-            });
-        });
-
-        string? outPath = null;
-        try { outPath = await Upscaler.UpscaleAsync(path, target, reporter, _upscaleCts.Token); }
-        catch { }
-
-        bool cancelled = _upscaleCts.IsCancellationRequested;
-        _upscaleCts.Dispose();
-        _upscaleCts = null;
-        SetBusy(false);
-
-        if (outPath is not null && File.Exists(outPath))
-        {
-            Pb.Value = 100;
-            _lastSavedPath = outPath;      // nút "Mở video" trỏ sang bản đã nâng
-            BtnOpenVideo.IsEnabled = true;
-            SetStatus(Loc.T("upDone") + Path.GetFileName(outPath));
-        }
-        else
-        {
-            SetStatus(cancelled ? Loc.T("cancelled") : Loc.T("upFail"));
-        }
-    }
-
     // ================= ngôn ngữ =================
 
     private void BtnLang_Click(object sender, RoutedEventArgs e)
@@ -196,6 +147,8 @@ public partial class MainWindow : Window
 
         BtnUpdate.Content = Loc.T("update");
         BtnUpdate.ToolTip = Loc.T("updateTip");
+        BtnExtension.Content = Loc.T("extInstall");
+        BtnExtension.ToolTip = Loc.T("extInstallTip");
 
         LblLink.Text = Loc.T("lblLink");
         LblUrlHint.Text = Loc.T("urlHint");
@@ -230,13 +183,18 @@ public partial class MainWindow : Window
         BtnFolder.Content = Loc.T("browse");
         BtnOpen.Content = Loc.T("openFolder");
 
-        if (_runner is not { IsRunning: true }) BtnDownload.Content = Loc.T("download");
+        if (_pipelineCts is null && _runner is not { IsRunning: true }) BtnDownload.Content = Loc.T("download");
         BtnCapture.Content = Loc.T("capture");
         BtnCapture.ToolTip = Loc.T("captureTip");
 
         BtnRescue.Content = Loc.T("rescueBtn");
         BtnOpenVideo.Content = Loc.T("openVideo");
         BtnOpenVideo.ToolTip = Loc.T("openVideoTip");
+        BtnSendPhone.Content = Loc.T("sendToPhone");
+        BtnSendPhone.ToolTip = Loc.T("sendToPhoneTip");
+        BtnDownloadPhone.Content = Loc.T("downloadToPhone");
+        BtnDownloadPhone.ToolTip = Loc.T("downloadToPhoneTip");
+        PhoneHub.ApplyTexts();
 
         LblLogHeader.Text = Loc.T("logHeader");
         BtnLog.Content = Loc.T("logOpen");
@@ -304,6 +262,7 @@ public partial class MainWindow : Window
         BtnDownload.Background = busy ? BadBrush : GoBrush;
         BtnCapture.IsEnabled = !busy;
         BtnUpdate.IsEnabled = !busy;
+        BtnDownloadPhone.IsEnabled = !busy;
     }
 
     // ================= các nút =================
@@ -355,6 +314,30 @@ public partial class MainWindow : Window
 
         // UseShellExecute = mở bằng trình phát mặc định của máy
         Process.Start(new ProcessStartInfo(_lastSavedPath) { UseShellExecute = true });
+    }
+
+    /// <summary>📱 Gửi sang điện thoại: file vừa tải → cửa sổ gửi (đã mở thì thêm vào phiên đó).</summary>
+    private async void BtnSendPhone_Click(object sender, RoutedEventArgs e)
+    {
+        var path = _lastSavedPath;
+        if (string.IsNullOrEmpty(path)) return;
+        if (!File.Exists(path))
+        {
+            BtnOpenVideo.IsEnabled = false;
+            MessageBox.Show(string.Format(Loc.T("msgFileGone"), path),
+                Loc.T("appName"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        void Fill(PhoneSession s)
+        {
+            var skipped = SendWindow.AddFiles(s, [path]);
+            if (skipped.Count > 0) s.Notice = Loc.T("sndSkipped", string.Join(", ", skipped));
+        }
+
+        var open = PhoneHub.OpenSession(SessionOrigin.App);
+        if (open is not null) await PhoneHub.AddAsync(open, Fill);
+        else await PhoneHub.OpenAsync(SessionOrigin.App, Fill);
     }
 
     private void BtnLog_Click(object sender, RoutedEventArgs e)
@@ -444,7 +427,7 @@ public partial class MainWindow : Window
     private void ShowRescue(string url, string stdErr, bool fragment = false)
     {
         _rescueUrl = url;
-        bool notSupported = LooksUnsupported(stdErr);
+        bool notSupported = YtDlpRunner.LooksUnsupported(stdErr);
         var variant = fragment ? "3" : notSupported ? "" : "2";
         LblRescueTitle.Text = Loc.T("rescueTitle" + variant);
         LblRescueBody.Text = Loc.T("rescueBody" + variant);
@@ -452,18 +435,34 @@ public partial class MainWindow : Window
         GrowToFit(remember: true);
     }
 
-    /// <summary>Lỗi do yt-dlp không đọc được trang, chứ không phải mạng má gì.</summary>
-    private static bool LooksUnsupported(string err) =>
-        err.Contains("Unsupported URL", StringComparison.OrdinalIgnoreCase)
-        || err.Contains("Unable to extract", StringComparison.OrdinalIgnoreCase)
-        || err.Contains("No video formats", StringComparison.OrdinalIgnoreCase)
-        || err.Contains("no suitable formats", StringComparison.OrdinalIgnoreCase)
-        || err.Contains("There's no video", StringComparison.OrdinalIgnoreCase);
-
     private void SetStatus(string text)
     {
         LblStatus.Text = text;
         _statusDirty = true;
+    }
+
+    /// <summary>
+    /// Cài tiện ích trình duyệt: đăng ký cầu nối native messaging (HKCU) cho các trình duyệt nhân
+    /// Chromium, mở sẵn trang chrome://extensions, chép sẵn đường dẫn thư mục extension và hiện 2 bước còn lại.
+    /// </summary>
+    private void BtnExtension_Click(object sender, RoutedEventArgs e)
+    {
+        var extDir = AppPaths.ExtensionDir;
+        if (extDir is null)
+        {
+            MessageBox.Show(Loc.T("extNoFolder"), Loc.T("appName"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!Services.Companion.HostRegistration.Register())
+        {
+            MessageBox.Show(Loc.T("extRegFail"), Loc.T("appName"), MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        try { Clipboard.SetText(extDir); } catch { /* clipboard đang bị app khác giữ */ }
+        var browser = Services.Companion.BrowserLauncher.OpenExtensionsPage();
+        var opened = browser is null ? Loc.T("extOpenSelf") : string.Format(Loc.T("extOpened"), browser);
+        MessageBox.Show(string.Format(Loc.T("extInstallSteps"), extDir, opened), Loc.T("appName"),
+            MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async void BtnUpdate_Click(object sender, RoutedEventArgs e)
@@ -511,15 +510,18 @@ public partial class MainWindow : Window
 
     private async void BtnDownload_Click(object sender, RoutedEventArgs e)
     {
-        // đang nâng cấp AI -> nút này là nút Hủy
-        if (_upscaleCts is { IsCancellationRequested: false })
+        // đang tải / ghép / nâng cấp AI -> nút này là nút Hủy
+        if (_pipelineCts is not null)
         {
-            _upscaleCts.Cancel();
-            SetStatus(Loc.T("cancelling"));
+            if (!_pipelineCts.IsCancellationRequested)
+            {
+                _pipelineCts.Cancel();
+                SetStatus(Loc.T("cancelling"));
+            }
             return;
         }
 
-        // đang tải -> nút này là nút Hủy
+        // đang cập nhật engine -> nút này là nút Hủy
         if (_runner is { IsRunning: true })
         {
             _runner.Cancel();
@@ -527,9 +529,21 @@ public partial class MainWindow : Window
             return;
         }
 
-        // đang ghép hình + tiếng (vài giây) -> không nhận lệnh mới
-        if (_merging) return;
+        await StartDownloadAsync(toPhone: false);
+    }
 
+    /// <summary>
+    /// 📱 Tải về điện thoại (US2): mã QR hiện ngay, video tải vào thư mục tạm của phiên (ưu tiên
+    /// H.264/AAC), tải xong thì điện thoại lấy được. Hủy vẫn bằng nút TẢI XUỐNG (đang là nút Hủy).
+    /// </summary>
+    private async void BtnDownloadPhone_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pipelineCts is not null || _runner is { IsRunning: true }) return;
+        await StartDownloadAsync(toPhone: true);
+    }
+
+    private async Task StartDownloadAsync(bool toPhone)
+    {
         var url = TxtUrl.Text.Trim();
         if (string.IsNullOrEmpty(url) || !url.StartsWith("http"))
         {
@@ -568,143 +582,305 @@ public partial class MainWindow : Window
         TxtFolder.Text = folder;
         SaveSettings();
 
-        // Bật nâng cấp AI thì dò nguồn TRƯỚC: nếu nguồn vốn đã có sẵn độ phân giải đích thì
-        // tải thẳng bản gốc — vừa nhanh vừa nét thật, hơn hẳn bản AI dựng lại.
-        _pendingUpscale = false;
-        _pendingUpscaleTarget = 0;
-        int? overrideHeight = null;
-
+        // Bật nâng cấp AI: pipeline dò nguồn trước, nguồn có sẵn đích thì tải thẳng khỏi AI
+        int upscaleTarget = 0;
         bool wantUpscale = ChkUpscale.IsEnabled && ChkUpscale.IsChecked == true
                            && CboQuality.SelectedIndex != 5;   // chế độ MP3 thì không nâng gì cả
         if (wantUpscale)
         {
             int[] targets = [1080, 1440, 2160];
-            int target = targets[Math.Clamp(CboUpscale.SelectedIndex, 0, targets.Length - 1)];
-
-            SetStatus(Loc.T("probing"));
-            BtnDownload.IsEnabled = false;
-            int maxH = await YtDlpRunner.ProbeMaxHeightAsync(
-                url, ChkCookie.IsChecked == true, SelectedBrowser, _captured);
-            BtnDownload.IsEnabled = true;
-
-            if (maxH >= target)
-            {
-                overrideHeight = target;                       // có sẵn -> lấy thẳng
-                SetStatus(string.Format(Loc.T("srcHasIt"), target));
-            }
-            else
-            {
-                // không đủ (hoặc không dò được) -> tải bản tốt nhất rồi nâng
-                _pendingUpscale = true;
-                _pendingUpscaleTarget = target;
-                if (maxH > 0) SetStatus(string.Format(Loc.T("srcNeedsAi"), maxH, target));
-            }
+            upscaleTarget = targets[Math.Clamp(CboUpscale.SelectedIndex, 0, targets.Length - 1)];
         }
 
         bool fromCapture = _captured != null && _captured.Url == url;
-        var titleForFile = fromCapture ? _capturedTitle : "";
-        var captured = _captured;
-
-        if (fromCapture && _capturedAudio != null)
+        var req = new PipelineRequest
         {
-            // Facebook tách hình và tiếng thành hai stream: tải cả hai rồi ghép lại
-            if (CboQuality.SelectedIndex != 5)
-            {
-                await DownloadSplitAsync(url, _capturedAudio, folder, titleForFile);
-                return;
-            }
-            // chỉ lấy MP3 thì tải thẳng stream tiếng, khỏi động vào phần hình
-            captured = _capturedAudio;
-            url = captured.Url;
-        }
+            Url = url,
+            Folder = folder,
+            Quality = CboQuality.SelectedIndex,
+            Playlist = ChkPlaylist.IsChecked == true,
+            UseCookieFromBrowser = ChkCookie.IsChecked == true,
+            Browser = SelectedBrowser,
+            Captured = _captured,
+            CapturedAudio = fromCapture ? _capturedAudio : null,
+            TitleForFile = fromCapture ? _capturedTitle : "",
+            UpscaleTarget = upscaleTarget,
+        };
 
-        var args = YtDlpRunner.BuildDownloadArgs(
-            url, folder, CboQuality.SelectedIndex, ChkPlaylist.IsChecked == true,
-            ChkCookie.IsChecked == true, SelectedBrowser, captured, titleForFile, overrideHeight);
-
-        await RunAsync(args, Loc.T("fetching"));
-    }
-
-    /// <summary>
-    /// Hình và tiếng nằm ở hai link riêng (Facebook): tải từng phần vào file tạm rồi ghép bằng
-    /// ffmpeg. Ghép chỉ là đóng gói lại, không mã hoá lại nên vài giây là xong.
-    /// </summary>
-    private async Task DownloadSplitAsync(string videoUrl, CapturedLink audio, string folder, string title)
-    {
-        if (string.IsNullOrEmpty(title)) title = "video_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
-        bool useCookie = ChkCookie.IsChecked == true;
-
-        // file tạm cũ (cùng tên trang, video khác) mà còn nằm đó thì yt-dlp bỏ qua không tải -> ghép nhầm
-        foreach (var stale in Directory.GetFiles(folder, title + ".hinh.*")
-                     .Concat(Directory.GetFiles(folder, title + ".tieng.*")))
-            try { File.Delete(stale); } catch { }
-
-        var vArgs = YtDlpRunner.BuildDownloadArgs(videoUrl, folder, CboQuality.SelectedIndex, false,
-            useCookie, SelectedBrowser, _captured, title + ".hinh");
-        var rv = await RunCoreAsync(vArgs, Loc.T("dlVideo"));
-        if (rv is null) return;
-        if (!Landed(rv)) { ReportFailure(rv); return; }
-
-        var aArgs = YtDlpRunner.BuildDownloadArgs(audio.Url, folder, CboQuality.SelectedIndex, false,
-            useCookie, SelectedBrowser, audio, title + ".tieng");
-        var ra = await RunCoreAsync(aArgs, Loc.T("dlAudio"), fresh: false);
-        if (ra is null) return;
-        if (!Landed(ra)) { ReportFailure(ra); return; }
-
-        _merging = true;
-        SetBusy(true);
-        Pb.IsIndeterminate = true;
-        SetStatus(Loc.T("mergeAv"));
-
-        var outPath = UniquePath(Path.Combine(folder, title + ".mp4"));
-        var (ok, log) = await Ffmpeg.MergeAsync(rv.SavedPath, ra.SavedPath, outPath);
-
-        _merging = false;
-        SetBusy(false);
-        Pb.IsIndeterminate = false;
-
-        if (!ok)
+        if (!toPhone)
         {
-            // giữ lại hai file tạm, ít ra người dùng còn phần hình
-            SetStatus(Loc.T("mergeFail"));
-            AppendLog(Environment.NewLine + "--- LỖI ffmpeg ---" + Environment.NewLine + log);
+            await RunPipelineAsync(req, url);
             return;
         }
 
-        try { File.Delete(rv.SavedPath); } catch { }
-        try { File.Delete(ra.SavedPath); } catch { }
-
-        Pb.Value = 100;
-        _lastSavedPath = outPath;
-        BtnOpenVideo.IsEnabled = true;
-        SetStatus(Loc.T("doneNamed") + Path.GetFileName(outPath));
-
-        if (_pendingUpscale)
+        // mục "đang chuẩn bị" + mã QR hiện ngay (FR-027); đang có cửa sổ gửi thì thêm vào đó
+        var key = "dl-" + Guid.NewGuid().ToString("N")[..10];
+        var pendingName = !string.IsNullOrWhiteSpace(req.TitleForFile) ? req.TitleForFile! : HostOf(url);
+        if (req.Playlist) pendingName = "▤ " + pendingName;   // playlist: mỗi video xong thành một mục riêng
+        void Fill(PhoneSession s)
         {
-            _pendingUpscale = false;
-            await RunUpscaleAsync(outPath, _pendingUpscaleTarget);
+            var it = s.AddPending(key, pendingName, temp: true, ItemOwner.App);
+            lock (s.Sync) it.KeepFolder = folder;   // Giữ lại → thư mục ở ô Lưu vào
         }
+        var session = PhoneHub.OpenSession(SessionOrigin.App);
+        if (session is not null) await PhoneHub.AddAsync(session, Fill);
+        else session = await PhoneHub.OpenAsync(SessionOrigin.App, Fill);
+
+        req = req with { Folder = session.EnsureTempDir(), ForPhone = true };
+        await RunPipelineAsync(req, url, session, key);
     }
 
-    /// <summary>yt-dlp báo xong VÀ file thật sự nằm trên đĩa.</summary>
-    private static bool Landed(YtDlpResult r) =>
-        r.Success && !string.IsNullOrEmpty(r.SavedPath) && File.Exists(r.SavedPath);
-
-    /// <summary>Đã có file trùng tên thì thêm (2), (3)... chứ không ghi đè.</summary>
-    private static string UniquePath(string path)
+    private static string HostOf(string url)
     {
-        if (!File.Exists(path)) return path;
-        var dir = Path.GetDirectoryName(path) ?? "";
-        var stem = Path.GetFileNameWithoutExtension(path);
-        var ext = Path.GetExtension(path);
-        for (int i = 2; ; i++)
+        try { return new Uri(url).Host; } catch { return "video"; }
+    }
+
+    /// <summary>Chạy DownloadPipeline (dùng chung với agent của tiện ích), cập nhật giao diện theo sự kiện.</summary>
+    /// <param name="phone">Tải về điện thoại: phiên gửi nhận tiến độ và file kết quả (mục <paramref name="phoneKey"/>).</param>
+    private async Task RunPipelineAsync(PipelineRequest req, string url, PhoneSession? phone = null, string? phoneKey = null)
+    {
+        _log.Clear();
+        TxtLog.Text = "";
+        // lần tải mới -> file cũ không còn liên quan nữa
+        _lastSavedPath = "";
+        BtnOpenVideo.IsEnabled = false;
+        HideRescue();
+        Pb.IsIndeterminate = true;
+        Pb.Value = 0;
+        _upscaling = false;
+        SetStatus(Loc.T("fetching"));
+
+        var cts = new CancellationTokenSource();
+        _pipelineCts = cts;
+        SetBusy(true);
+
+        var pipe = new DownloadPipeline();
+        pipe.Line += l => Dispatcher.Invoke(() => AppendLog(l));
+        pipe.StatusText += t => Dispatcher.Invoke(() => { if (!_upscaling) SetStatus(t); });
+        pipe.Stage += (code, args) => Dispatcher.Invoke(() => OnStage(code, args));
+        pipe.Progress += (pct, _, eta) => Dispatcher.Invoke(() => OnProgress(pct, eta));
+
+        // Tải về điện thoại: tiến độ sang trang điện thoại; người dùng đóng cửa sổ gửi = hủy luôn
+        // (thư mục tạm của phiên đã bị xoá, tải tiếp cũng chẳng để làm gì)
+        bool phoneEnded = false;
+        void OnPhoneEnded(PhoneSession _) => Dispatcher.BeginInvoke(() =>
         {
-            var p = Path.Combine(dir, $"{stem} ({i}){ext}");
-            if (!File.Exists(p)) return p;
+            phoneEnded = true;
+            try { if (!cts.IsCancellationRequested) cts.Cancel(); } catch (ObjectDisposedException) { }
+        });
+        System.Windows.Threading.DispatcherTimer? playlistScan = null;
+        int playlistAdded = 0;
+        if (phone is not null && phoneKey is not null)
+        {
+            pipe.Progress += (pct, _, _) => phone.SetProgress(phoneKey, pct is double p ? p / 100 : null);
+            phone.Ended += OnPhoneEnded;
+            if (req.Playlist)
+            {
+                // playlist (T048): video nào xong là điện thoại lấy được ngay, khỏi chờ cả danh sách
+                playlistScan = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                playlistScan.Tick += (_, _) => playlistAdded += ScanPhoneFolder(phone, phoneKey);
+                playlistScan.Start();
+            }
+        }
+
+        PipelineResult r;
+        try
+        {
+            r = await pipe.RunAsync(req, cts.Token);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(Loc.T("cantRun") + ex.Message);
+            if (phone is not null && phoneKey is not null) phone.SetFailed(phoneKey, ErrorCodes.DownloadFailed);
+            return;
+        }
+        finally
+        {
+            playlistScan?.Stop();
+            if (phone is not null) phone.Ended -= OnPhoneEnded;
+            _pipelineCts = null;
+            cts.Dispose();
+            _upscaling = false;
+            Pb.IsIndeterminate = false;
+            SetBusy(false);
+        }
+
+        ShowResult(r, url);
+        if (phone is not null && phoneKey is not null)
+        {
+            if (req.Playlist && !phoneEnded && phone.State != SessionState.Ended)
+            {
+                playlistAdded += ScanPhoneFolder(phone, phoneKey);
+                if (playlistAdded > 0)
+                {
+                    phone.Remove(phoneKey);   // mục "▤ playlist" đã thành các mục riêng
+                    _lastSavedPath = "";
+                    BtnOpenVideo.IsEnabled = false;
+                    return;
+                }
+            }
+            FinishPhone(r, phone, phoneKey, phoneEnded);
         }
     }
 
-    // ================= chạy yt-dlp =================
+    /// <summary>File đang ghi dở của yt-dlp / ffmpeg (chưa phải video hoàn chỉnh).</summary>
+    private static readonly System.Text.RegularExpressions.Regex PartialName = new(
+        @"\.(f\d+|temp|part|hinh|tieng)\.|\.part$|\.ytdl$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Tải playlist về điện thoại: video mới xong trong thư mục tạm của phiên → mục Ready (bản tạm,
+    /// Giữ lại thì về thư mục ở ô Lưu vào). Trả số mục vừa thêm.
+    /// </summary>
+    private static int ScanPhoneFolder(PhoneSession phone, string key)
+    {
+        var dir = phone.TempDir;
+        if (dir is null || phone.State == SessionState.Ended || !Directory.Exists(dir)) return 0;
+        string? keep;
+        lock (phone.Sync) keep = phone.Items.FirstOrDefault(i => i.Key == key)?.KeepFolder;
+        int n = 0;
+        foreach (var f in Directory.EnumerateFiles(dir))
+        {
+            var name = Path.GetFileName(f);
+            if (!PhoneSession.MediaExtensions.Contains(Path.GetExtension(f))) continue;
+            if (PartialName.IsMatch(name) || name.EndsWith(" (điện thoại).mp4", StringComparison.OrdinalIgnoreCase)) continue;
+            lock (phone.Sync)
+                if (phone.Items.Any(i => string.Equals(i.Path, f, StringComparison.OrdinalIgnoreCase))) continue;
+            try
+            {
+                var it = phone.AddFile(f, null, temp: true, ItemOwner.App);
+                lock (phone.Sync) it.KeepFolder = keep;
+                n++;
+            }
+            catch { /* file đang bị khoá / vừa đổi tên — lần quét sau */ }
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Kết quả của lần Tải về điện thoại → mục trong phiên gửi. File nằm trong thư mục tạm của phiên
+    /// (tự xoá khi đóng) nên nút Mở video / Gửi sang điện thoại không trỏ vào nó.
+    /// </summary>
+    private void FinishPhone(PipelineResult r, PhoneSession phone, string key, bool ended)
+    {
+        _lastSavedPath = "";
+        BtnOpenVideo.IsEnabled = false;
+
+        if (ended || phone.State == SessionState.Ended)
+        {
+            // phiên đã đóng giữa chừng: dọn phần vừa tải vào thư mục tạm cũ
+            var dir = phone.TempDir;
+            if (dir is not null) try { Directory.Delete(dir, recursive: true); } catch { }
+            return;
+        }
+
+        if (r.Success)
+        {
+            var path = r.UpscaleOutcome == "upDone" && File.Exists(r.UpscaledPath) ? r.UpscaledPath : r.OutputPath;
+            if (string.IsNullOrEmpty(path)) { phone.SetFailed(key, ErrorCodes.DownloadFailed); return; }
+            var bad = phone.SetReady(key, path);
+            if (bad is not null) PhoneHub.Log($"phiên {phone.Id}: file tải về không gửi được ({bad})");
+            SetStatus(Loc.T("doneNamed") + Path.GetFileName(path) + "  →  📱");
+            return;
+        }
+        phone.SetFailed(key, r.Cancelled ? ErrorCodes.Cancelled : r.ErrorCode ?? ErrorCodes.DownloadFailed);
+    }
+
+    private void OnStage(string code, object[] args)
+    {
+        switch (code)
+        {
+            case "upscaling":
+                _upscaling = true;
+                Pb.IsIndeterminate = false;
+                return;   // chữ do OnProgress viết (kèm % và thời gian còn lại)
+            case "dlVideo":
+            case "dlAudio":
+            case "fetching":
+            case "probing":
+            case "mergeAv":
+            case "merging":
+                Pb.IsIndeterminate = true;
+                Pb.Value = 0;
+                break;
+        }
+        SetStatus(args.Length > 0 ? string.Format(Loc.T(code), args) : Loc.T(code));
+    }
+
+    private void OnProgress(double? pct, int? eta)
+    {
+        if (pct is null) { Pb.IsIndeterminate = true; return; }
+        Pb.IsIndeterminate = false;
+        Pb.Value = pct.Value;
+        if (_upscaling)
+            SetStatus(string.Format(Loc.T("upBusy"), pct.Value.ToString("0"),
+                eta is int s ? FormatEta(TimeSpan.FromSeconds(s)) : "?"));
+    }
+
+    /// <summary>Báo kết quả cuối: xong / hủy / lỗi kèm bảng cứu cánh như trước.</summary>
+    private void ShowResult(PipelineResult r, string url)
+    {
+        if (r.Cancelled)
+        {
+            SetStatus(Loc.T("cancelled"));
+            return;
+        }
+
+        if (r.Success)
+        {
+            Pb.Value = 100;
+            if (!string.IsNullOrEmpty(r.OutputPath))
+            {
+                _lastSavedPath = r.OutputPath;
+                BtnOpenVideo.IsEnabled = true;
+            }
+            SetStatus(string.IsNullOrEmpty(r.OutputPath)
+                ? Loc.T("done")
+                : Loc.T("doneNamed") + Path.GetFileName(r.OutputPath));
+
+            if (r.UpscaleOutcome == "upDone")
+            {
+                _lastSavedPath = r.UpscaledPath;      // nút "Mở video" trỏ sang bản đã nâng
+                SetStatus(Loc.T("upDone") + Path.GetFileName(r.UpscaledPath));
+            }
+            else if (r.UpscaleOutcome == "upSkip")
+            {
+                SetStatus(Loc.T("upSkip"));
+            }
+            return;
+        }
+
+        switch (r.ErrorCode)
+        {
+            case "FRAGMENT_ONLY":
+                Pb.Value = 0;
+                SetStatus(Loc.T("fragOnly"));
+                ShowRescue(url, "", fragment: true);
+                return;
+            case "MERGE_FAILED":
+                // hai file tạm được giữ lại, ít ra người dùng còn phần hình
+                SetStatus(Loc.T("mergeFail"));
+                AppendLog(Environment.NewLine + "--- LỖI ffmpeg ---" + Environment.NewLine + r.MergeLog);
+                return;
+            case "UPSCALE_FAILED":
+                // file tải về vẫn còn nguyên — chỉ khâu AI hỏng
+                Pb.Value = 0;
+                if (File.Exists(r.OutputPath))
+                {
+                    _lastSavedPath = r.OutputPath;
+                    BtnOpenVideo.IsEnabled = true;
+                }
+                SetStatus(Loc.T("upFail"));
+                return;
+        }
+
+        SetStatus(Loc.T("failed"));
+        ShowRescue(url, r.StdErr);
+        if (!string.IsNullOrWhiteSpace(r.StdErr))
+            AppendLog(Environment.NewLine + "--- LỖI ---" + Environment.NewLine + r.StdErr);
+    }
+
+    // ================= chạy yt-dlp (chỉ còn dùng cho "Cập nhật engine") =================
 
     private async Task RunAsync(IEnumerable<string> args, string startStatus)
     {
@@ -722,30 +898,6 @@ public partial class MainWindow : Window
                 ? Loc.T("done")
                 : Loc.T("doneNamed") + result.SavedFile);
 
-            // chỉ bật nút khi thật sự có file trên đĩa (lệnh -U chẳng hạn thì không có)
-            if (!string.IsNullOrEmpty(result.SavedPath) && File.Exists(result.SavedPath))
-            {
-                // Chộp nhầm link khúc byte thì yt-dlp vẫn báo xong, nhưng file là mảnh rời
-                // không mở được — nói thẳng chứ đừng báo thành công
-                if (MediaFile.IsBareFragment(result.SavedPath))
-                {
-                    try { File.Delete(result.SavedPath); } catch { }
-                    Pb.Value = 0;
-                    SetStatus(Loc.T("fragOnly"));
-                    ShowRescue(TxtUrl.Text.Trim(), "", fragment: true);
-                    return;
-                }
-
-                _lastSavedPath = result.SavedPath;
-                BtnOpenVideo.IsEnabled = true;
-
-                // chỉ chạy AI khi bước dò nguồn đã kết luận là cần
-                if (_pendingUpscale)
-                {
-                    _pendingUpscale = false;
-                    await RunUpscaleAsync(result.SavedPath, _pendingUpscaleTarget);
-                }
-            }
         }
         else
         {

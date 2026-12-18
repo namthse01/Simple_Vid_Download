@@ -12,7 +12,30 @@ public static class Ffmpeg
 {
     public static string Exe => Path.Combine(AppPaths.EngineDir, "ffmpeg.exe");
 
-    public static async Task<(bool ok, string log)> MergeAsync(string videoPath, string audioPath, string outPath)
+    public static Task<(bool ok, string log)> MergeAsync(string videoPath, string audioPath, string outPath) =>
+        RunAsync(
+        [
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-i", videoPath, "-i", audioPath,
+            "-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
+            "-movflags", "+faststart",          // moov lên đầu: mở phát được ngay, kể cả khi stream
+            outPath
+        ], outPath);
+
+    /// <summary>
+    /// Đóng gói lại một file (vd .ts của livestream vừa dừng ghi) sang .mp4, không mã hoá lại.
+    /// aac_adtstoasc: tiếng AAC trong MPEG-TS phải đổi khung mới bỏ vào MP4 được.
+    /// </summary>
+    public static Task<(bool ok, string log)> RemuxAsync(string input, string outPath) =>
+        RunAsync(
+        [
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-i", input, "-map", "0", "-c", "copy", "-bsf:a", "aac_adtstoasc",
+            "-movflags", "+faststart",
+            outPath
+        ], outPath);
+
+    private static async Task<(bool ok, string log)> RunAsync(string[] args, string outPath)
     {
         var psi = new ProcessStartInfo
         {
@@ -25,14 +48,6 @@ public static class Ffmpeg
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = AppPaths.AppRoot
         };
-        string[] args =
-        [
-            "-y", "-hide_banner", "-loglevel", "error",
-            "-i", videoPath, "-i", audioPath,
-            "-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
-            "-movflags", "+faststart",          // moov lên đầu: mở phát được ngay, kể cả khi stream
-            outPath
-        ];
         foreach (var a in args) psi.ArgumentList.Add(a);
 
         try

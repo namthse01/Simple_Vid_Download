@@ -1,0 +1,177 @@
+/* Màu lấy đúng từ src/SimpleVidDownload/Theme.xaml — tiện ích trông cùng một nhà với app. */
+:root {
+  --bg: #1E1E2E;
+  --card: #252537;
+  --sunken: #181825;
+  --field: #313244;
+  --line: #45475A;
+  --text: #CDD6F4;
+  --muted: #9399B2;
+  --faint: #6C7086;
+  --accent: #89B4FA;
+  --go: #A6E3A1;
+  --warn: #F9E2AF;
+  --bad: #F38BA8;
+  --ink: #11111B;
+  --radius: 8px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+
+a { color: var(--accent); }
+a:hover { text-decoration: none; }
+
+h1, h2, h3 { margin: 0 0 8px; font-weight: 600; }
+h1 { font-size: 17px; }
+h2 { font-size: 14px; }
+h3 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.ok { color: var(--go); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.hidden { display: none !important; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+/* ---- nút ---- */
+button, .btn {
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary {
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--ink);
+  font-weight: 600;
+}
+button.danger { background: var(--bad); border-color: var(--bad); color: var(--ink); }
+button.ghost { background: transparent; }
+button.small { padding: 2px 8px; font-size: 12px; }
+
+/* ---- ô nhập ---- */
+input[type=text], input[type=search], input[type=number], select {
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+input:focus, select:focus, button:focus-visible { outline: none; border-color: var(--accent); }
+input[type=checkbox] { accent-color: var(--accent); }
+label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* ---- danh sách ---- */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-y: auto;
+}
+.list > li {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--field);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+}
+.list > li:last-child { border-bottom: none; }
+.list > li:hover { background: var(--field); }
+.list > li.chosen { background: var(--accent); color: var(--ink); }
+.list > li .note { color: var(--warn); }
+.list > li.chosen .note { color: var(--ink); }
+
+/* ---- thanh tiến trình ---- */
+.bar {
+  height: 6px;
+  background: var(--field);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width .3s;
+}
+.bar.indeterminate > span {
+  width: 30%;
+  animation: slide 1.2s linear infinite;
+}
+@keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+
+/* ---- tác vụ ---- */
+.job { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.job:last-child { border-bottom: none; }
+.job .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .meta { font-size: 12px; color: var(--muted); margin: 3px 0; }
+.job .meta.ok { color: var(--go); }
+.job .meta.bad { color: var(--bad); }
+.job .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.notice {
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 8px 0;
+  background: var(--warn);
+  color: var(--ink);
+}
+.notice.bad { background: var(--bad); }
+.notice.info { background: var(--field); color: var(--text); }
+kbd, code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.pre { white-space: pre-line; }
+
+/* khung mã QR gửi sang điện thoại (shared/phone-panel.js) */
+.phone-panel h3 { margin: 2px 0 6px; }
+.phone-panel .qr { display: flex; justify-content: center; margin-top: 4px; }
+.phone-panel .qr svg { width: 220px; height: 220px; border-radius: 6px; }
+.phone-panel .notice { margin: 8px 0; }
+.pq-items { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.pq-item { display: flex; flex-direction: column; gap: 4px; font-size: 12px; padding: 5px 8px;
+  background: var(--field); border-radius: 6px; }
+.pq-head { display: flex; gap: 8px; justify-content: space-between; }
+.pq-keep { align-self: flex-start; }
+.pq-note { word-break: break-all; }
+.pq-item .pq-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pq-item .pq-st { flex: none; color: var(--muted); }
+.pq-item.ok .pq-st { color: var(--go); }
+.pq-item.bad .pq-st { color: var(--bad); }
+.pq-actions { gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.phone-panel .center { text-align: center; justify-content: center; }

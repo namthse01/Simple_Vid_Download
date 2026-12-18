@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>DCDownload</title>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="row">
+    <img src="../icons/icon-32.png" width="20" height="20" alt="">
+    <h1 class="grow" data-t="popTitle">DCDownload</h1>
+    <button id="openJobs" class="small ghost" data-t="popOpenJobs"></button>
+    <button id="openOptions" class="small ghost" data-t="popSettings"></button>
+  </header>
+
+  <div id="notice" class="notice hidden"></div>
+
+  <section id="streamsBox">
+    <h3 data-t="popStreams"></h3>
+    <ul id="streams" class="list"></ul>
+    <p id="hint" class="muted small-text" data-t="popPlayHint"></p>
+  </section>
+
+  <section class="controls">
+    <div class="row">
+      <select id="quality" class="grow" aria-label="quality"></select>
+    </div>
+    <div class="row">
+      <button id="download" class="primary grow" data-t="popDownload"></button>
+      <button id="downloadPhone" class="grow" data-t="downloadToPhone"></button>
+    </div>
+    <a id="openOnPhone" href="#" class="phone-link small-text hidden" data-t="openOnPhone"></a>
+  </section>
+
+  <!-- 2.3.0: Tải về / Gửi sang điện thoại — mã QR của máy chủ trong mạng Wi-Fi (ứng dụng chạy ngầm) -->
+  <section id="phoneBox" class="hidden"></section>
+
+  <!-- spec 002: mã QR chứa link gốc — điện thoại mở qua Internet -->
+  <section id="qrBox" class="hidden">
+    <div id="qr" class="qr"></div>
+    <p class="muted small-text center" data-t="phoneQrNote"></p>
+    <div class="row center"><button id="qrBack" class="small" data-t="back"></button></div>
+  </section>
+
+  <section id="jobsBox" class="hidden">
+    <h3 data-t="popActive"></h3>
+    <div id="jobs"></div>
+  </section>
+
+  <script src="../vendor/qrcode.js"></script>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

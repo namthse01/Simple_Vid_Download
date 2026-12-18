@@ -161,6 +161,22 @@ public static class MediaSniffer
         return s;
     }
 
+    /// <summary>Link YouTube (googlevideo.com/videoplayback): khoá theo phiên phát, chỉ tải được theo link trang.</summary>
+    public static bool IsPageOnlyStream(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        var h = u.Host.ToLowerInvariant();
+        return h == "googlevideo.com" || h.EndsWith(".googlevideo.com", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Khoá của một link trong danh sách bắt được. Trình phát YouTube xin từng khúc bằng một URL khác
+    /// nhau (rn=1, rn=2…, range=, máy chủ rr1/rr14…, itag hình / tiếng) nên một video thành hàng chục
+    /// dòng — gom hết về một dòng. Tiện ích: sniffer.js streamUrl (gom theo từng khung).
+    /// </summary>
+    public static string StreamKey(string url) =>
+        IsPageOnlyStream(url) ? "googlevideo.com/videoplayback" : url;
+
     // Facebook mô tả từng stream trong tham số efg = base64 của JSON {"vencode_tag":"..."}:
     // "dash_ln_heaac_vbr3_audio" là tiếng, "dash_vp9-basic-gen2_720p" là hình 720p.
     private static readonly Regex EfgParam = new(@"[?&]efg=([^&#]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);

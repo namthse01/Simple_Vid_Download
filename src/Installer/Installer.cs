@@ -19,7 +19,7 @@ public static class Installer
 {
     public const string AppName = "DCDownload";
     public const string DisplayName = "DCDownload — DragonCloud Download";
-    public const string Version = "2.1.0";
+    public const string Version = "2.3.0";
     private const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DCDownload";
 
     public static string DefaultDir => Path.Combine(
@@ -36,10 +36,16 @@ public static class Installer
         var binDir = Path.Combine(targetDir, "bin");
         Directory.CreateDirectory(binDir);
 
-        // 1. bung app đã nhúng sẵn
+        // 1. bung app đã nhúng sẵn (bản cũ đang chạy nền cho tiện ích thì dừng trước, không thì file bị khoá)
         progress.Report(new Step("Đang cài DCDownload...", 2));
         var exePath = Path.Combine(targetDir, "DCDownload.exe");
+        StopRunningApp(targetDir);
         await ExtractPayloadAsync(exePath, ct);
+
+        // 1b. tiện ích trình duyệt + đăng ký cầu nối native messaging cho Chrome/Edge/Cốc Cốc...
+        progress.Report(new Step("Đang cài tiện ích trình duyệt...", 3));
+        await ExtractExtensionAsync(targetDir, ct);
+        RunApp(exePath, "--register-host");
 
         // 2. giữ lại chính file cài này làm bộ gỡ cài đặt
         var uninstaller = Path.Combine(targetDir, "uninstall.exe");
@@ -82,6 +88,58 @@ public static class Installer
                 "File cài này thiếu phần app bên trong (chạy build-installer.ps1 để đóng gói lại).");
         await using var fs = File.Create(dest);
         await src.CopyToAsync(fs, ct);
+    }
+
+    /// <summary>Bung extension.zip vào &lt;thư mục cài&gt;\extension (xoá bản cũ trước).</summary>
+    private static async Task ExtractExtensionAsync(string targetDir, CancellationToken ct)
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        await using var src = asm.GetManifestResourceStream("extension.zip");
+        if (src is null) return;   // bản cài đóng gói thiếu tiện ích — app vẫn chạy bình thường
+        var dest = ExtensionDir(targetDir);
+        try { if (Directory.Exists(dest)) Directory.Delete(dest, true); } catch { }
+        Directory.CreateDirectory(dest);
+        using var zip = new ZipArchive(src, ZipArchiveMode.Read);
+        await Task.Run(() => zip.ExtractToDirectory(dest, true), ct);
+    }
+
+    public static string ExtensionDir(string targetDir) => Path.Combine(targetDir, "extension");
+
+    /// <summary>Chạy DCDownload.exe với một tham số (vd --register-host), chờ tối đa 15 s.</summary>
+    private static void RunApp(string exePath, string arg)
+    {
+        try
+        {
+            if (!File.Exists(exePath)) return;
+            using var p = Process.Start(new ProcessStartInfo(exePath, arg)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            p?.WaitForExit(15_000);
+        }
+        catch { }
+    }
+
+    /// <summary>Dừng các tiến trình DCDownload.exe chạy từ thư mục cài (agent nền của tiện ích, app đang mở).</summary>
+    private static void StopRunningApp(string dir)
+    {
+        string full;
+        try { full = Path.GetFullPath(dir).TrimEnd('\\') + "\\"; } catch { return; }
+        foreach (var p in Process.GetProcessesByName("DCDownload"))
+        {
+            try
+            {
+                var path = p.MainModule?.FileName ?? "";
+                if (path.StartsWith(full, StringComparison.OrdinalIgnoreCase))
+                {
+                    p.Kill();
+                    p.WaitForExit(5000);
+                }
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
     }
 
     private static async Task GetFileAsync(string url, string dest, string label,
@@ -224,6 +282,13 @@ public static class Installer
     public static void Uninstall()
     {
         var dir = InstalledDir();
+
+        // gỡ đăng ký cầu nối native messaging và dừng agent nền trước khi xoá file
+        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+        {
+            RunApp(Path.Combine(dir, "DCDownload.exe"), "--unregister-host");
+            StopRunningApp(dir);
+        }
 
         foreach (var lnk in new[]
         {
